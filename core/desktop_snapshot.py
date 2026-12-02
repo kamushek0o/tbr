@@ -6,13 +6,20 @@ from core.disk_monitor import get_monitored_disk_info
 from core.private_vault import get_hidden_hashes
 
 _LOCK = threading.Lock()
+_cap_mbps_init = max(10, cfg.getint('Max_Channel_Mbps', 1000))
 _SNAPSHOT = {
     'qb_status': 'waiting',
     'qb_port': 0,
+    'up_mbs': 0.0,
+    'dl_mbs': 0.0,
+    'up_mbps': 0.0,
+    'dl_mbps': 0.0,
     'up_speed_mbs': 0.0,
     'dl_speed_mbs': 0.0,
     'up_speed_mbps': 0.0,
     'dl_speed_mbps': 0.0,
+    'channel_cap_mbps': _cap_mbps_init,
+    'channel_cap_mbs': round((_cap_mbps_init * 1_000_000) / 8.0 / (1024 * 1024), 2),
     'channel_pct': 0.0,
     'disk_path': '—',
     'disk_free_gb': 0.0,
@@ -38,6 +45,8 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port):
     dl_mbs = round(dl_bps / (1024 * 1024), 2)
     up_mbps = round((up_bps * 8) / 1_000_000.0, 1)
     dl_mbps = round((dl_bps * 8) / 1_000_000.0, 1)
+    cap_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
+    cap_mbs = round((cap_mbps * 1_000_000) / 8.0 / (1024 * 1024), 2)
 
     disk = get_monitored_disk_info(live)
     free_b = int(disk.get('free_bytes') or 0)
@@ -84,10 +93,16 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port):
     snap = {
         'qb_status': qb_st,
         'qb_port': int(port or 0),
+        'up_mbs': up_mbs,
+        'dl_mbs': dl_mbs,
+        'up_mbps': up_mbps,
+        'dl_mbps': dl_mbps,
         'up_speed_mbs': up_mbs,
         'dl_speed_mbs': dl_mbs,
         'up_speed_mbps': up_mbps,
         'dl_speed_mbps': dl_mbps,
+        'channel_cap_mbps': cap_mbps,
+        'channel_cap_mbs': cap_mbs,
         'channel_pct': round(float((tel or {}).get('channel_pct') or 0.0), 1),
         'disk_path': str(disk.get('path') or '—'),
         'disk_free_gb': free_gb,

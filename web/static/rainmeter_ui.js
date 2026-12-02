@@ -61,6 +61,12 @@ function _applyRmCfgToForm(c) {
     sc('rm-show-disk', c.show_disk); sc('rm-show-qb', c.show_qb_status);
     sc('rm-show-tuner', c.show_tuner); sc('rm-show-graph', c.show_graph);
     sc('rm-show-top3', c.show_top3); sc('rm-enable-controls', c.enable_controls);
+    sv('rm-graph-mode', c.graph_mode || 'up_dl');
+    sv('rm-graph-h', c.graph_height ?? 56);
+    sv('rm-graph-up-col', c.graph_up_color || '#2ECC71');
+    sv('rm-graph-dl-col', c.graph_dl_color || '#3498DB');
+    sv('rm-graph-op', c.graph_opacity ?? 75);
+    sc('rm-graph-grid', c.graph_grid !== false);
     sv('rm-theme-mode', c.theme_mode || 'custom');
     sv('rm-bg-color', c.bg_color || '#1A1A20');
     sv('rm-txt-color', c.text_color || '#FFFFFF');
@@ -75,6 +81,20 @@ function _applyRmCfgToForm(c) {
     sv('rm-disk-warn', c.disk_warn_gb ?? 20);
     sv('rm-server-url', c.server_url || '');
     if (c.theme_mode === 'sync') syncRmThemeMode();
+    onRmCfgChange();
+}
+
+function onRmLayoutPresetChange() {
+    const lay = document.getElementById('rm-layout')?.value;
+    const sc = (id, val) => { const e = document.getElementById(id); if (e) e.checked = val; };
+    if (lay === 'compact') {
+        sc('rm-show-chan', false); sc('rm-show-qb', false); sc('rm-show-tuner', false); sc('rm-show-graph', false); sc('rm-show-top3', false);
+    } else if (lay === 'standard') {
+        sc('rm-show-chan', true); sc('rm-show-qb', true); sc('rm-show-tuner', true); sc('rm-show-graph', false); sc('rm-show-top3', false);
+    } else {
+        sc('rm-show-chan', true); sc('rm-show-qb', true); sc('rm-show-tuner', true); sc('rm-show-graph', true); sc('rm-show-top3', true);
+    }
+    onRmCfgChange();
 }
 
 function _collectRmCfg() {
@@ -87,6 +107,12 @@ function _collectRmCfg() {
         show_disk: gc('rm-show-disk'), show_qb_status: gc('rm-show-qb'),
         show_tuner: gc('rm-show-tuner'), show_graph: gc('rm-show-graph'),
         show_top3: gc('rm-show-top3'), enable_controls: gc('rm-enable-controls'),
+        graph_mode: gv('rm-graph-mode') || 'up_dl',
+        graph_height: parseInt(gv('rm-graph-h')) || 56,
+        graph_up_color: gv('rm-graph-up-col') || '#2ECC71',
+        graph_dl_color: gv('rm-graph-dl-col') || '#3498DB',
+        graph_opacity: parseInt(gv('rm-graph-op')) || 75,
+        graph_grid: gc('rm-graph-grid'),
         theme_mode: gv('rm-theme-mode') || 'custom',
         bg_color: gv('rm-bg-color') || '#1A1A20',
         text_color: gv('rm-txt-color') || '#FFFFFF',
@@ -116,11 +142,26 @@ function syncRmThemeMode() {
 }
 
 function onRmCfgChange() {
-    const op = document.getElementById('rm-opacity')?.value ?? 88;
-    const opLbl = document.getElementById('rm-opacity-lbl');
-    if (opLbl) opLbl.textContent = `${op}%`;
+    const setLbl = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    setLbl('rm-opacity-lbl', `${document.getElementById('rm-opacity')?.value ?? 88}%`);
+    setLbl('rm-graph-h-lbl', `${document.getElementById('rm-graph-h')?.value ?? 56} px`);
+    setLbl('rm-graph-op-lbl', `${document.getElementById('rm-graph-op')?.value ?? 75}%`);
     document.getElementById('rm-controls-warn')?.classList.toggle('hidden', !document.getElementById('rm-enable-controls')?.checked);
     renderRainmeterPreview();
+}
+
+function _buildDualGraphSvg(c) {
+    const h = c.graph_height, fillOp = (c.graph_opacity / 100).toFixed(2);
+    const grid = c.graph_grid
+        ? `<line x1="0" y1="${h*0.25}" x2="260" y2="${h*0.25}" stroke="rgba(255,255,255,0.14)" stroke-width="1"/><line x1="0" y1="${h*0.5}" x2="260" y2="${h*0.5}" stroke="rgba(255,255,255,0.14)" stroke-width="1"/><line x1="0" y1="${h*0.75}" x2="260" y2="${h*0.75}" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>`
+        : '';
+    const upPts = `0,${h*0.78} 35,${h*0.65} 70,${h*0.42} 105,${h*0.55} 140,${h*0.22} 175,${h*0.34} 210,${h*0.18} 260,${h*0.28}`;
+    const dlPts = `0,${h*0.88} 35,${h*0.82} 70,${h*0.75} 105,${h*0.62} 140,${h*0.70} 175,${h*0.52} 210,${h*0.60} 260,${h*0.66}`;
+    let paths = `<polygon points="0,${h} ${upPts} 260,${h}" fill="${c.graph_up_color}" fill-opacity="${fillOp}"/><polyline fill="none" stroke="${c.graph_up_color}" stroke-width="2" points="${upPts}"/>`;
+    if (c.graph_mode === 'up_dl') {
+        paths += `<polygon points="0,${h} ${dlPts} 260,${h}" fill="${c.graph_dl_color}" fill-opacity="${fillOp}"/><polyline fill="none" stroke="${c.graph_dl_color}" stroke-width="2" points="${dlPts}"/>`;
+    }
+    return `<svg viewBox="0 0 260 ${h}" preserveAspectRatio="none" style="width:100%; height:${h}px; background:rgba(0,0,0,0.3); border-radius:4px; margin-bottom:6px; display:block;">${grid}${paths}</svg>`;
 }
 
 function renderRainmeterPreview() {
@@ -128,7 +169,7 @@ function renderRainmeterPreview() {
     if (!box) return;
     const c = _collectRmCfg();
     const s = _rmLiveSnap || {
-        qb_status: 'online', up_speed_mbs: 42.5, dl_speed_mbs: 3.1, up_speed_mbps: 356.5, dl_speed_mbps: 26.0,
+        qb_status: 'online', up_mbs: 42.5, dl_mbs: 3.1, up_mbps: 356.5, dl_mbps: 26.0,
         channel_pct: 72, disk_path: 'F:', disk_free_gb: 480.2, disk_used_pct: 64,
         tuner_mode_name: 'Производительность', tuner_slots: 48, alert_text: 'OK',
         top1_name: 'Ubuntu 24.04 LTS ISO', top1_mbs: 18.4, top1_mbps: 154.3,
@@ -136,28 +177,26 @@ function renderRainmeterPreview() {
         top3_name: 'Arch Linux x86_64', top3_mbs: 6.8, top3_mbps: 57.0
     };
     const isMbps = c.speed_unit === 'mbps', unit = isMbps ? 'Mbit/s' : 'MiB/s';
-    const upVal = isMbps ? s.up_speed_mbps : s.up_speed_mbs, dlVal = isMbps ? s.dl_speed_mbps : s.dl_speed_mbs;
+    const upVal = isMbps ? (s.up_mbps ?? s.up_speed_mbps) : (s.up_mbs ?? s.up_speed_mbs);
+    const dlVal = isMbps ? (s.dl_mbps ?? s.dl_speed_mbps) : (s.dl_mbs ?? s.dl_speed_mbs);
     const rgb = typeof hexToRgb === 'function' ? hexToRgb(c.bg_color) : { r: 26, g: 26, b: 32 };
-    const alpha = (c.bg_opacity / 100).toFixed(2);
     const w = c.layout === 'compact' ? 270 : (c.layout === 'standard' ? 310 : 340);
 
-    box.style.width = `${w}px`;
-    box.style.padding = `${c.padding}px`;
+    box.style.width = `${w}px`; box.style.padding = `${c.padding}px`;
     box.style.borderRadius = `${c.border_radius}px`;
-    box.style.background = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha})`;
-    box.style.color = c.text_color;
-    box.style.fontFamily = `'${c.font_name}', sans-serif`;
+    box.style.background = `rgba(${rgb.r},${rgb.g},${rgb.b},${(c.bg_opacity / 100).toFixed(2)})`;
+    box.style.color = c.text_color; box.style.fontFamily = `'${c.font_name}', sans-serif`;
     box.style.fontSize = `${c.font_size + 2}px`;
     box.style.backdropFilter = c.frosted_glass ? 'blur(14px) saturate(140%)' : 'none';
 
     const warnDisk = s.disk_free_gb > 0 && s.disk_free_gb < c.disk_warn_gb;
     let html = `<div class="row-between" style="margin-bottom:6px;"><b style="color:${c.accent_color};">⚡ tbr PRO</b>` +
         (c.show_qb_status && c.layout !== 'compact' ? `<span style="font-size:${c.font_size}px; opacity:0.75;">${s.qb_status === 'offline' ? '🔴 offline' : '🟢 ' + escapeHtml(s.alert_text)}</span>` : '') + `</div>`;
-    if (c.show_speed) html += `<div class="row-between" style="margin-bottom:6px;"><b>UP: ${upVal} ${unit}</b><span style="color:#3498db;">DL: ${dlVal} ${unit}</span></div>`;
+    if (c.show_speed) html += `<div class="row-between" style="margin-bottom:6px;"><b style="color:${c.graph_up_color};">UP: ${upVal} ${unit}</b><span style="color:${c.graph_dl_color};">DL: ${dlVal} ${unit}</span></div>`;
     if (c.show_channel_bar && c.layout !== 'compact') html += `<div style="font-size:${c.font_size}px; opacity:0.75;">Канал: ${s.channel_pct}%</div><div style="height:5px; background:rgba(255,255,255,0.15); border-radius:3px; margin:3px 0 6px;"><div style="height:100%; width:${Math.min(100, s.channel_pct)}%; background:${c.accent_color}; border-radius:3px;"></div></div>`;
     if (c.show_disk) html += `<div style="font-size:${c.font_size}px; color:${warnDisk ? '#e74c3c' : '#e67e22'};">Диск ${escapeHtml(s.disk_path)} свободно ${s.disk_free_gb} GiB</div><div style="height:4px; background:rgba(255,255,255,0.12); border-radius:2px; margin:3px 0 6px;"><div style="height:100%; width:${Math.min(100, s.disk_used_pct)}%; background:${warnDisk ? '#e74c3c' : '#e67e22'}; border-radius:2px;"></div></div>`;
     if (c.show_tuner && c.layout !== 'compact') html += `<div style="font-size:${c.font_size}px; opacity:0.75; margin-bottom:6px;">Тюнер: ${escapeHtml(s.tuner_mode_name)} (${s.tuner_slots} слотов)</div>`;
-    if (c.show_graph && c.layout === 'radar') html += `<svg viewBox="0 0 260 36" style="width:100%; height:36px; background:rgba(0,0,0,0.28); border-radius:4px; margin-bottom:6px;"><polyline fill="none" stroke="${c.accent_color}" stroke-width="2" points="0,28 35,24 70,18 105,22 140,10 175,14 210,8 260,12"/></svg>`;
+    if (c.show_graph) html += _buildDualGraphSvg(c);
     if (c.show_top3 && c.layout === 'radar') {
         [1, 2, 3].forEach(i => {
             const nm = s[`top${i}_name`] || '—', sp = isMbps ? s[`top${i}_mbps`] : s[`top${i}_mbs`];

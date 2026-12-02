@@ -29,7 +29,7 @@
             <div class="tuner-fields-row mb-8">
                 <div class="tuner-field grow-1">
                     <span class="lbl-micro">Макет размера</span>
-                    <select id="rm-layout" class="form-control" onchange="onRmCfgChange()">
+                    <select id="rm-layout" class="form-control" onchange="onRmLayoutPresetChange()">
                         <option value="compact">Компактный (скорость + диск)</option>
                         <option value="standard">Стандартный (+ канал, qB, тюнер)</option>
                         <option value="radar">Расширенный («Сидбокс-радар» + график + Топ-3)</option>
@@ -50,8 +50,36 @@
                 <label class="lbl-xs pointer"><input id="rm-show-disk" type="checkbox" checked onchange="onRmCfgChange()"> Место на диске</label>
                 <label class="lbl-xs pointer"><input id="rm-show-qb" type="checkbox" checked onchange="onRmCfgChange()"> Статус qB и алерты</label>
                 <label class="lbl-xs pointer"><input id="rm-show-tuner" type="checkbox" checked onchange="onRmCfgChange()"> Режим авто-тюнера</label>
-                <label class="lbl-xs pointer"><input id="rm-show-graph" type="checkbox" checked onchange="onRmCfgChange()"> Мини-график</label>
                 <label class="lbl-xs pointer"><input id="rm-show-top3" type="checkbox" checked onchange="onRmCfgChange()"> Топ-3 раздачи</label>
+            </div>
+
+            <div class="tuner-section-title">ГРАФИК СКОРОСТИ (HISTOGRAM)</div>
+            <div class="tuner-box mb-8" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6" style="gap:8px;">
+                    <label class="lbl-xs pointer"><input id="rm-show-graph" type="checkbox" checked onchange="onRmCfgChange()"> <b>Показывать график скорости (Up + DL)</b></label>
+                    <label class="lbl-xs pointer"><input id="rm-graph-grid" type="checkbox" checked onchange="onRmCfgChange()"> Сетка фона</label>
+                </div>
+                <div class="tuner-fields-row mb-6">
+                    <div class="tuner-field grow-1">
+                        <span class="lbl-micro">Режим графика</span>
+                        <select id="rm-graph-mode" class="form-control" onchange="onRmCfgChange()">
+                            <option value="up_dl">Отдача + Загрузка (Up &amp; DL)</option>
+                            <option value="up">Только отдача (Up)</option>
+                        </select>
+                    </div>
+                    <div class="tuner-field grow-1">
+                        <span class="lbl-micro">Высота графика: <b id="rm-graph-h-lbl">56 px</b></span>
+                        <input id="rm-graph-h" type="range" min="40" max="120" value="56" oninput="onRmCfgChange()">
+                    </div>
+                </div>
+                <div class="tuner-fields-row">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет Up</span><input id="rm-graph-up-col" type="color" class="form-control" style="height:30px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет DL</span><input id="rm-graph-dl-col" type="color" class="form-control" style="height:30px; padding:2px;" value="#3498DB" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field grow-1">
+                        <span class="lbl-micro">Заливка под графиком: <b id="rm-graph-op-lbl">75%</b></span>
+                        <input id="rm-graph-op" type="range" min="10" max="100" value="75" oninput="onRmCfgChange()">
+                    </div>
+                </div>
             </div>
 
             <div class="tuner-section-title">ВНЕШНИЙ ВИД И ПОВЕДЕНИЕ</div>
@@ -117,7 +145,7 @@
                 <span class="lbl-sm" style="margin:0; font-weight:700;">🖼️ ЖИВОЕ ПРЕВЬЮ (РАБОЧИЙ СТОЛ)</span>
                 <span class="lbl-xs muted-text">Обновляется мгновенно</span>
             </div>
-            <div id="rm-preview-wallpaper" style="flex:1; min-height:290px; border-radius:8px; padding:18px; display:flex; align-items:center; justify-content:center; background: radial-gradient(circle at 20% 20%, #1e3a5f 0%, #0f172a 45%, #311042 100%); border:1px solid var(--border); overflow:hidden;">
+            <div id="rm-preview-wallpaper" style="flex:1; min-height:310px; border-radius:8px; padding:18px; display:flex; align-items:center; justify-content:center; background: radial-gradient(circle at 20% 20%, #1e3a5f 0%, #0f172a 45%, #311042 100%); border:1px solid var(--border); overflow:hidden;">
                 <div id="rm-preview-box" style="width:310px; border:1px solid rgba(255,255,255,0.14); transition:all 0.15s ease;"></div>
             </div>
         </div>

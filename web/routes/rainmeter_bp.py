@@ -1,4 +1,5 @@
 # web/routes/rainmeter_bp.py
+import os
 import json
 import urllib.parse
 from flask import Blueprint, request, jsonify, Response, g
@@ -6,7 +7,7 @@ from core.desktop_snapshot import get_desktop_snapshot
 from core.profiles_db import profiles_db
 from core.rainmeter_env import (
     check_rainmeter_env, download_rainmeter_installer,
-    launch_rainmeter_installer, get_rainmeter_skins_dir, ensure_skin_fonts
+    launch_rainmeter_installer, ensure_skin_fonts
 )
 from core.rainmeter_gen import (
     get_saved_rm_config, save_rm_config,
@@ -42,13 +43,15 @@ def _resolve_server_url(cfg_obj):
 
 @rainmeter_bp.route('/api/widget/desktop')
 def api_widget_desktop():
-    """Супер-лёгкий плоский JSON-эндпоинт для Rainmeter WebParser: читает только из RAM."""
+    """Плоский JSON-эндпоинт для Rainmeter WebParser + Histogram: читает строго из RAM."""
     snap = get_desktop_snapshot()
     ordered_keys = (
-        'qb_status', 'up_speed_mbs', 'dl_speed_mbs', 'up_speed_mbps', 'dl_speed_mbps',
-        'channel_pct', 'disk_path', 'disk_free_gb', 'disk_used_pct', 'tuner_mode_name',
+        'qb_status', 'up_mbs', 'dl_mbs', 'up_mbps', 'dl_mbps',
+        'channel_cap_mbs', 'channel_cap_mbps', 'channel_pct',
+        'disk_path', 'disk_free_gb', 'disk_used_pct', 'tuner_mode_name',
         'tuner_slots', 'alert_text', 'top1_name', 'top1_mbs', 'top1_mbps',
         'top2_name', 'top2_mbs', 'top2_mbps', 'top3_name', 'top3_mbs', 'top3_mbps',
+        'up_speed_mbs', 'dl_speed_mbs', 'up_speed_mbps', 'dl_speed_mbps',
         'qb_port', 'disk_total_gb', 'disk_free_pct', 'tuner_mode', 'alert_level', 'updated_ts'
     )
     ordered = {k: snap.get(k) for k in ordered_keys}
@@ -89,7 +92,6 @@ def api_rainmeter_prepare():
     downloaded = None
 
     if env.get('skins_dir'):
-        import os
         tbr_dir = os.path.join(env['skins_dir'], 'tbrPRO')
         ok_f, msg_f = ensure_skin_fonts(tbr_dir, rm_cfg.get('font_name', 'Segoe UI'))
         if ok_f:

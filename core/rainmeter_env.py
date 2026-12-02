@@ -64,6 +64,7 @@ def is_rainmeter_running():
 
 
 def get_rainmeter_skins_dir():
+    """Сначала читает SkinPath из %APPDATA%\\Rainmeter\\Rainmeter.ini, иначе Documents / OneDrive\\Documents."""
     if os.name != 'nt':
         return ''
     ini_p = os.path.join(os.environ.get('APPDATA', ''), 'Rainmeter', 'Rainmeter.ini')
@@ -71,26 +72,42 @@ def get_rainmeter_skins_dir():
         try:
             with open(ini_p, 'r', encoding='utf-8-sig', errors='ignore') as f:
                 for line in f:
-                    if line.strip().lower().startswith('skinpath='):
-                        sp = line.split('=', 1)[1].strip()
+                    s = line.strip()
+                    if s.lower().startswith('skinpath='):
+                        sp = os.path.expandvars(s.split('=', 1)[1].strip().strip('"'))
                         if sp:
-                            return sp.rstrip('\\/')
+                            return os.path.normpath(sp)
         except Exception:
             pass
 
-    docs = ''
+    home = os.path.expanduser('~')
+    candidates = [
+        os.path.join(home, 'Documents', 'Rainmeter', 'Skins'),
+        os.path.join(home, 'OneDrive', 'Documents', 'Rainmeter', 'Skins'),
+        os.path.join(home, 'OneDrive', 'Документы', 'Rainmeter', 'Skins'),
+    ]
+    onedrive_env = os.environ.get('OneDrive', '').strip()
+    if onedrive_env:
+        candidates.append(os.path.join(onedrive_env, 'Documents', 'Rainmeter', 'Skins'))
+        candidates.append(os.path.join(onedrive_env, 'Документы', 'Rainmeter', 'Skins'))
+
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
             raw_d, _ = winreg.QueryValueEx(k, "Personal")
-            docs = os.path.expandvars(str(raw_d))
+            reg_docs = os.path.expandvars(str(raw_d))
+            if reg_docs:
+                candidates.insert(1, os.path.join(reg_docs, 'Rainmeter', 'Skins'))
     except Exception:
-        docs = os.path.join(os.path.expanduser('~'), 'Documents')
-    return os.path.join(docs, 'Rainmeter', 'Skins')
+        pass
+
+    for c in candidates:
+        if os.path.isdir(c):
+            return os.path.normpath(c)
+    return os.path.normpath(candidates[0])
 
 
 def collect_font_bytes(font_name):
-    """Ищет TTF-файл шрифта в системе Windows для встраивания в @Resources/Fonts."""
     if os.name != 'nt':
         return None, None
     fonts_dir = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts')
@@ -122,20 +139,13 @@ def ensure_skin_fonts(skin_dir, font_name='Segoe UI'):
 
 
 def check_rainmeter_env():
-    is_win = (os.name == 'nt')
-    if not is_win:
+    if os.name != 'nt':
         return {
-            'is_windows': False,
-            'local_supported': False,
-            'rainmeter_installed': False,
-            'rainmeter_running': False,
-            'rainmeter_exe': '',
-            'skins_dir': '',
-            'skins_dir_exists': False,
-            'skin_installed': False,
-            'fonts_ok': False,
-            'site_url': RAINMETER_SITE,
-            'releases_url': RAINMETER_RELEASES,
+            'is_windows': False, 'local_supported': False,
+            'rainmeter_installed': False, 'rainmeter_running': False,
+            'rainmeter_exe': '', 'skins_dir': '', 'skins_dir_exists': False,
+            'skin_installed': False, 'fonts_ok': False,
+            'site_url': RAINMETER_SITE, 'releases_url': RAINMETER_RELEASES,
             'message': 'Локальная установка недоступна (сервер работает в Linux/Docker), можно скачать .rmskin для Windows-ПК.'
         }
 
@@ -147,17 +157,12 @@ def check_rainmeter_env():
     fonts_ok = os.path.isdir(fonts_dir) and any(f.lower().endswith('.ttf') for f in os.listdir(fonts_dir))
 
     return {
-        'is_windows': True,
-        'local_supported': True,
-        'rainmeter_installed': bool(rm_exe),
-        'rainmeter_running': is_rainmeter_running(),
-        'rainmeter_exe': rm_exe,
-        'skins_dir': skins_dir,
+        'is_windows': True, 'local_supported': True,
+        'rainmeter_installed': bool(rm_exe), 'rainmeter_running': is_rainmeter_running(),
+        'rainmeter_exe': rm_exe, 'skins_dir': skins_dir,
         'skins_dir_exists': bool(skins_dir and os.path.isdir(skins_dir)),
         'skin_installed': bool(skin_ini and os.path.isfile(skin_ini)),
-        'fonts_ok': fonts_ok,
-        'site_url': RAINMETER_SITE,
-        'releases_url': RAINMETER_RELEASES,
+        'fonts_ok': fonts_ok, 'site_url': RAINMETER_SITE, 'releases_url': RAINMETER_RELEASES,
         'message': 'Rainmeter найден и готов к установке скина' if rm_exe else 'Rainmeter не установлен на этом ПК'
     }
 
