@@ -212,7 +212,11 @@ class AdaptiveTunerEngine:
 
         tel = telemetry_collector.collect(live, tr, cur_slots, target_disk=target_disk)
         self._last_telemetry = tel
-        update_desktop_snapshot(live, tr, tel, st, profiles, qb_up, port)
+        try:
+            top_grp = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}').get('top_group_by', 'torrents')
+        except Exception:
+            top_grp = 'torrents'
+        update_desktop_snapshot(live, tr, tel, st, profiles, qb_up, port, top_group_by=top_grp)
 
         if not qb_up:
             return

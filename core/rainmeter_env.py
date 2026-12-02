@@ -64,7 +64,7 @@ def is_rainmeter_running():
 
 
 def get_rainmeter_skins_dir():
-    """Сначала читает SkinPath из %APPDATA%\\Rainmeter\\Rainmeter.ini, иначе Documents / OneDrive\\Documents."""
+    """Сначала читает SkinPath из %APPDATA%\\Rainmeter\\Rainmeter.ini, иначе Documents / OneDrive."""
     if os.name != 'nt':
         return ''
     ini_p = os.path.join(os.environ.get('APPDATA', ''), 'Rainmeter', 'Rainmeter.ini')
@@ -90,16 +90,6 @@ def get_rainmeter_skins_dir():
     if onedrive_env:
         candidates.append(os.path.join(onedrive_env, 'Documents', 'Rainmeter', 'Skins'))
         candidates.append(os.path.join(onedrive_env, 'Документы', 'Rainmeter', 'Skins'))
-
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
-            raw_d, _ = winreg.QueryValueEx(k, "Personal")
-            reg_docs = os.path.expandvars(str(raw_d))
-            if reg_docs:
-                candidates.insert(1, os.path.join(reg_docs, 'Rainmeter', 'Skins'))
-    except Exception:
-        pass
 
     for c in candidates:
         if os.path.isdir(c):

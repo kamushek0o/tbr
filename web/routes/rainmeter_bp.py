@@ -1,9 +1,8 @@
 # web/routes/rainmeter_bp.py
 import os
-import json
 import urllib.parse
 from flask import Blueprint, request, jsonify, Response, g
-from core.desktop_snapshot import get_desktop_snapshot
+from core.desktop_snapshot import get_desktop_snapshot, format_desktop_kv
 from core.profiles_db import profiles_db
 from core.rainmeter_env import (
     check_rainmeter_env, download_rainmeter_installer,
@@ -36,26 +35,22 @@ def _get_safe_viewer_token():
 
 def _resolve_server_url(cfg_obj):
     u = str(cfg_obj.get('server_url') or '').strip().rstrip('/')
-    if u.startswith(('http://', 'https://')):
-        return u
-    return request.host_url.rstrip('/')
+    if not u.startswith(('http://', 'https://')):
+        u = request.host_url.rstrip('/')
+    return u.replace('://0.0.0.0', '://127.0.0.1').replace('://*', '://127.0.0.1')
 
 
 @rainmeter_bp.route('/api/widget/desktop')
 def api_widget_desktop():
-    """Плоский JSON-эндпоинт для Rainmeter WebParser + Histogram: читает строго из RAM."""
+    """Лёгкий эндпоинт для Rainmeter (format=kv) и превью (JSON): читает строго из RAM."""
     snap = get_desktop_snapshot()
-    ordered_keys = (
-        'qb_status', 'up_mbs', 'dl_mbs', 'up_mbps', 'dl_mbps',
-        'channel_cap_mbs', 'channel_cap_mbps', 'channel_pct',
-        'disk_path', 'disk_free_gb', 'disk_used_pct', 'tuner_mode_name',
-        'tuner_slots', 'alert_text', 'top1_name', 'top1_mbs', 'top1_mbps',
-        'top2_name', 'top2_mbs', 'top2_mbps', 'top3_name', 'top3_mbs', 'top3_mbps',
-        'up_speed_mbs', 'dl_speed_mbs', 'up_speed_mbps', 'dl_speed_mbps',
-        'qb_port', 'disk_total_gb', 'disk_free_pct', 'tuner_mode', 'alert_level', 'updated_ts'
-    )
-    ordered = {k: snap.get(k) for k in ordered_keys}
-    return Response(json.dumps(ordered, ensure_ascii=False), mimetype='application/json', headers={'Cache-Control': 'no-store'})
+    if request.args.get('format', 'json').lower() == 'kv':
+        return Response(
+            format_desktop_kv(snap),
+            mimetype='text/plain; charset=utf-8',
+            headers={'Cache-Control': 'no-store'}
+        )
+    return jsonify(snap)
 
 
 @rainmeter_bp.route('/api/rainmeter/status')
