@@ -4,12 +4,17 @@ PARSE_KV_LUA = """function Initialize()
     msWeb = SKIN:GetMeasure('MeasureWeb')
 end
 
+function Update()
+    return 0
+end
+
 function Parse()
     if not msWeb then msWeb = SKIN:GetMeasure('MeasureWeb') end
+    if not msWeb then return end
     local raw = msWeb:GetStringValue()
     if not raw or raw == '' then return end
     for line in raw:gmatch('[^\\r\\n]+') do
-        local k, v = line:match('^([^=]+)=(.*)$')
+        local k, v = line:match('^%s*([^=%s]+)%s*=(.*)$')
         if k and v then
             SKIN:Bang('!SetVariable', k, v)
         end
@@ -28,7 +33,7 @@ def build_default_vars(cap_def, sp_suf):
         f"channel_cap_{sp_suf}={cap_def}",
         "channel_pct=0.0", "disk_path=—", "disk_free_gb=0.0", "disk_used_pct=0.0",
         "tuner_mode_name=Выключен", "tuner_slots=0", "alert_text=Ожидание...",
-        "h_max_gb=0.0", "other_gb=0.0", "other_pct=0.0",
+        "h_max_gb=0.0", "top_total_gb=0.0", "other_gb=0.0", "other_pct=0.0",
     ]
     for i in range(24):
         v.append(f"h{i}=0")
@@ -41,9 +46,9 @@ def build_default_vars(cap_def, sp_suf):
 
 def build_chart1_histogram(c, sp_suf):
     lines = [
-        f"[MeasureUp]", "Measure=Calc", f"Formula=#up_{sp_suf}#", "MinValue=0",
+        "[MeasureUp]", "Measure=Calc", f"Formula=#up_{sp_suf}#", "MinValue=0",
         f"MaxValue=#channel_cap_{sp_suf}#", "DynamicVariables=1", "Group=DesktopData",
-        f"[MeasureDl]", "Measure=Calc", f"Formula=#dl_{sp_suf}#", "MinValue=0",
+        "[MeasureDl]", "Measure=Calc", f"Formula=#dl_{sp_suf}#", "MinValue=0",
         f"MaxValue=#channel_cap_{sp_suf}#", "DynamicVariables=1", "Group=DesktopData",
     ]
     if not c.get('show_graph', True):

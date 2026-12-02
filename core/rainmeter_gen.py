@@ -154,14 +154,18 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
         "", "[MeasureWeb]", "Measure=Plugin", "Plugin=WebParser",
         "URL=#ServerURL#/api/widget/desktop?format=kv",
         "Header=Authorization: Bearer #ApiToken#",
+        "CodePage=65001",
         "UpdateRate=#PollSec#",
         "RegExp=(?si)(.*)", "StringIndex=1",
         'FinishAction=[!CommandMeasure MeasureLua "Parse()"]',
         'OnConnectErrorAction=[!SetVariable alert_text "Нет связи с tbr"][!UpdateMeter *][!Redraw]',
+        'OnDownloadErrorAction=[!SetVariable alert_text "Ошибка HTTP от tbr"][!UpdateMeter *][!Redraw]',
+        'OnRegExpErrorAction=[!SetVariable alert_text "Пустой ответ tbr"][!UpdateMeter *][!Redraw]',
         "", "[MeasureLua]", "Measure=Script", "ScriptFile=#@#ParseKV.lua",
+        "", "[MeasureSkinH]", "Measure=Calc", "Formula=Max(60, [MeterBottomPad:Y])", "DynamicVariables=1",
         "", "[StyleText]", "FontFace=#FontName#", "FontSize=#FontSize#", "FontColor=#TxtCol#", "AntiAlias=1",
-        "", "[MeterBg]", "Meter=Shape",
-        "Shape=Rectangle 0,0,#SkinW#,(#CURRENTCONFIGHEIGHT#),#Radius# | Fill Color #BgCol# | StrokeWidth 1 | Stroke Color 255,255,255,30",
+        "", "[MeterBg]", "Meter=Shape", "X=0", "Y=0",
+        "Shape=Rectangle 1,1,(#SkinW#-2),([MeasureSkinH]-2),#Radius# | Fill Color #BgCol# | StrokeWidth 1 | Stroke Color 255,255,255,30",
         "DynamicVariables=1",
         "", "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=#Pad#",
         f"Text=tbr PRO v{get_app_version()}", "FontColor=#AccCol#", "FontWeight=700", 'LeftMouseUpAction=["#ServerURL#"]',
@@ -185,7 +189,7 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
         lines += build_chart3_gauges({'show_channel_bar': False, 'show_disk': True}, fs)
 
     lines += build_chart4_top5(c, fs)
-    lines += ["[MeterBottomPad]", "Meter=String", "X=#Pad#", "Y=#Pad#", "H=1", "Text= "]
+    lines += ["[MeterBottomPad]", "Meter=String", "X=0", "Y=#Pad#R", "W=1", "H=1", "Text="]
     return "\r\n".join(lines) + "\r\n"
 
 
@@ -201,10 +205,11 @@ def install_rainmeter_local(rm_cfg, server_url, api_token):
     os.makedirs(res_dir, exist_ok=True)
     ensure_skin_fonts(skin_dir, rm_cfg.get('font_name', 'Segoe UI'))
 
+    # Lua 5.1 в Rainmeter падает на UTF-8 BOM, поэтому пишем строго без BOM
     lua_path = os.path.join(res_dir, 'ParseKV.lua')
     lua_tmp = lua_path + '.tmp'
     with open(lua_tmp, 'wb') as f:
-        f.write(PARSE_KV_LUA.encode('utf-8-sig'))
+        f.write(PARSE_KV_LUA.encode('utf-8'))
     os.replace(lua_tmp, lua_path)
 
     ini_text = generate_rainmeter_ini(rm_cfg, server_url, api_token)
@@ -232,7 +237,7 @@ def build_rmskin_bytes(rm_cfg, server_url, api_token):
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
         zf.writestr('RMSKIN.ini', rmskin_ini.encode('utf-8-sig'))
         zf.writestr('Skins/tbrPRO/tbrPRO.ini', ini_text.encode('utf-8-sig'))
-        zf.writestr('Skins/tbrPRO/@Resources/ParseKV.lua', PARSE_KV_LUA.encode('utf-8-sig'))
+        zf.writestr('Skins/tbrPRO/@Resources/ParseKV.lua', PARSE_KV_LUA.encode('utf-8'))
         if font_fname and font_bytes:
             zf.writestr(f'Skins/tbrPRO/@Resources/Fonts/{font_fname}', font_bytes)
 

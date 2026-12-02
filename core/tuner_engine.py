@@ -297,7 +297,7 @@ class AdaptiveTunerEngine:
         self._running = True
 
         def loop():
-            time.sleep(3)
+            time.sleep(0.5)
             st = get_tuner_state()
             if st.get('dirty_flag') and st.get('mode') == 'off':
                 self.restore_baseline('Восстановление исходных настроек при старте tbr')
