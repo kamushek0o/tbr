@@ -3,6 +3,7 @@ import os
 import sys
 
 REQUIRED_FILES = [
+    "VERSION",
     "core/version.py", "core/ui_defaults.py", "core/app_state_db.py", "core/updater.py",
     "core/keep_awake.py", "core/reliability.py", "core/disaster_recovery.py",
     "core/torrent_diff.py", "core/orphan_scanner.py", "core/private_vault.py",
@@ -14,6 +15,7 @@ REQUIRED_FILES = [
     "core/qb_actions.py", "core/automation_eval.py", "core/history_queries.py",
     "core/tuner_presets.py", "core/tuner_db.py", "core/tuner_telemetry.py",
     "core/tuner_switcher.py", "core/tuner_engine.py",
+    "core/desktop_snapshot.py", "core/rainmeter_env.py", "core/rainmeter_gen.py",
     "core/hygiene_trackers.py", "core/hygiene_disk.py", "core/torrent_archiver.py",
     "core/tracker_replacer.py", "core/batch_relocate.py", "core/path_remapper.py",
     "core/network_tools.py", "core/webhooks_bundler.py", "core/undo_presets.py",
@@ -27,18 +29,18 @@ REQUIRED_FILES = [
     "web/routes/hygiene_bp.py", "web/routes/batch_bp.py", "web/routes/net_ops_bp.py",
     "web/routes/inbox_ops_bp.py", "web/routes/deep_analytics_bp.py",
     "web/routes/ux_bp.py", "web/routes/hardcore_bp.py", "web/routes/merger_bp.py",
-    "web/routes/tuner_bp.py",
+    "web/routes/tuner_bp.py", "web/routes/rainmeter_bp.py",
     "web/templates/error.html", "web/templates/kiosk.html",
     "web/templates/partials/tab_tools.html", "web/templates/partials/tab_hygiene_cards.html",
     "web/templates/partials/tab_net_ops.html", "web/templates/partials/tab_auto_extras.html",
     "web/templates/partials/tab_analytics_deep.html", "web/templates/partials/modal_system.html",
-    "web/templates/partials/tab_tuner.html",
+    "web/templates/partials/tab_tuner.html", "web/templates/partials/tab_rainmeter.html",
     "web/static/system_tools.js", "web/static/merger_tools.js", "web/static/timers_ui.js",
     "web/static/palette_targets.js", "web/static/analytics_insights.js", "web/static/social_ui.js",
     "web/static/smart_calc.js", "web/static/safety_ui.js", "web/static/hygiene_ui.js",
     "web/static/phase3_ui.js", "web/static/phase4_ui.js", "web/static/hardcore_ui.js",
     "web/static/torrents_merger.js", "web/static/analytics_charts_render.js",
-    "web/static/tuner_ui.js", "web/static/tuner_rules_ui.js",
+    "web/static/tuner_ui.js", "web/static/tuner_rules_ui.js", "web/static/rainmeter_ui.js",
 ]
 
 missing = [f for f in REQUIRED_FILES if not os.path.isfile(f)]

@@ -66,6 +66,7 @@ function switchTab(name, updateHash = true) {
         if (typeof loadAutoExtrasTab === 'function') loadAutoExtrasTab();
     }
     if (name === 'tools') {
+        if (typeof loadRainmeterTab === 'function') loadRainmeterTab();
         if (typeof loadToolsTab === 'function') loadToolsTab();
         if (typeof loadSafetyToolsTab === 'function') loadSafetyToolsTab();
         if (typeof loadNetOpsTab === 'function') loadNetOpsTab();
@@ -84,6 +85,7 @@ function refreshActiveTab() {
         if (typeof loadAutoExtrasTab === 'function') loadAutoExtrasTab();
     } else if (active === 'merger') loadTorrents(true);
     else if (active === 'tools') {
+        if (typeof loadRainmeterTab === 'function') loadRainmeterTab();
         if (typeof loadToolsTab === 'function') loadToolsTab();
         if (typeof loadSafetyToolsTab === 'function') loadSafetyToolsTab();
         if (typeof loadNetOpsTab === 'function') loadNetOpsTab();

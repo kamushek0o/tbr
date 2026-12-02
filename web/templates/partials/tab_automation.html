@@ -130,10 +130,31 @@
                 <div class="row-gap" style="align-self:flex-end; padding-bottom: 4px;">
                     <label class="row-gap pointer lbl-xs"><input type="checkbox" id="rule-pause"> <span data-i18n="chk_pause">⏸️ Пауза</span></label>
                     <label class="row-gap pointer lbl-xs"><input type="checkbox" id="rule-notify" checked> <span data-i18n="chk_notify">📣 Уведомить</span></label>
-                    <button id="btn-rule-submit" class="btn" onclick="submitAutomationRule()" data-i18n="btn_add">➕ Добавить</button>
-                    <button id="btn-rule-cancel" class="btn btn-secondary hidden" onclick="cancelEditRule()" data-i18n="btn_cancel">Отмена</button>
                 </div>
             </div>
+
+            <!-- Сброс уведомлений и защита от спама -->
+            <div class="card mb-10" style="background:var(--bg-input); border:1px solid var(--border); padding:8px 12px;">
+                <div class="row-wrap mb-8" style="gap:14px;">
+                    <label class="row-gap pointer lbl-xs">
+                        <input type="checkbox" id="rule-auto-reset" checked>
+                        <span><b>Авто-сброс при возврате в норму</b> (можно отключить, если правило сбрасывает напарник)</span>
+                    </label>
+                    <div class="row-gap">
+                        <span class="lbl-xs">Мин. пауза между повторами (сек):</span>
+                        <input type="number" id="rule-min-cooldown" class="form-control tuner-num-input" style="width:85px;" min="0" max="86400" value="300">
+                    </div>
+                </div>
+                <div class="lbl-xs muted-text mb-6"><b>При срабатывании сбросить замок уведомлений для:</b> (связка «Авария ↔ Восстановление»)</div>
+                <div id="rule-reset-targets-box" class="row-wrap" style="gap:8px;"></div>
+                <div id="rule-pingpong-warn" class="lbl-xs orange-txt hidden mt-10">⚠️ Риск пинг-понга: выбранное правило также сбрасывает текущее (от спама защищает мин. пауза).</div>
+            </div>
+
+            <div class="row-end mb-10">
+                <button id="btn-rule-cancel" class="btn btn-secondary hidden" onclick="cancelEditRule()" data-i18n="btn_cancel">Отмена</button>
+                <button id="btn-rule-submit" class="btn" onclick="submitAutomationRule()" data-i18n="btn_add">➕ Добавить</button>
+            </div>
+
             <div class="scroll-box" style="max-height: 260px;">
                 <table>
                     <thead><tr><th data-i18n="th_rule_name">Название</th><th data-i18n="th_rule_cond">Условие</th><th data-i18n="th_rule_act">Действия</th><th data-i18n="th_rule_status">Статус</th><th data-i18n="th_rule_ctrl">Управление</th></tr></thead>

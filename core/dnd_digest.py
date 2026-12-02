@@ -57,14 +57,21 @@ def is_dnd_active_now(now_dt=None):
 
 
 def queue_dnd_message(title, lines):
+    t_str = str(title)
+    l_json = json.dumps(list(lines or []), ensure_ascii=False)
     with app_state_db._lock:
         try:
             with app_state_db._get_conn() as conn:
+                dup = conn.execute(
+                    "SELECT 1 FROM dnd_queue WHERE title = ? AND lines_json = ? LIMIT 1",
+                    (t_str, l_json)
+                ).fetchone()
+                if dup:
+                    return
                 conn.execute(
                     "INSERT INTO dnd_queue (title, lines_json, created_at) VALUES (?, ?, ?)",
-                    (str(title), json.dumps(list(lines or []), ensure_ascii=False), time.time())
+                    (t_str, l_json, time.time())
                 )
-                conn.commit()
         except Exception as e:
             write_error_log("queue_dnd_message", e)
 
@@ -79,7 +86,6 @@ def flush_dnd_if_ready(send_fn):
                 if not rows:
                     return 0
                 conn.execute("DELETE FROM dnd_queue")
-                conn.commit()
         except Exception:
             return 0
 

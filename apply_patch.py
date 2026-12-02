@@ -13,7 +13,7 @@ from pathlib import Path
 
 HEADER_RE = re.compile(r"^#{2,6}\s+`([^`\r\n]+)`")
 FENCE_RE = re.compile(r"^(`{3,})(.*)$")
-KNOWN_NO_EXT = {"Dockerfile", "Makefile", "v", "d"}
+KNOWN_NO_EXT = {"Dockerfile", "Makefile", "VERSION", "v", "d"}
 
 
 def _is_valid_rel_path(raw: str) -> bool:

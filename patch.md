@@ -1,256 +1,137 @@
-### План (Пачка 3 — конструктор профилей, приоритетные правила, каталог программ и человечный UI)
-1. `web/templates/partials/tab_tuner.html` — полный рефакторинг на человечный язык с подсказками `?`, динамическая панель профилей (`+ Новый`, `Клонировать`, `Имя/Иконка`, `Удалить`, `Сбросить стандартные`), приоритетный список и конструктор правил, плюс модалка выбора программ (чипы + каталог + умный список запущенных на ПК).
-2. `web/static/tuner_ui.js` — CRUD профилей, глобальные настройки (`Частота проверки ПК`, `Профиль по умолчанию`, политика ручного выбора), телеметрия и обновление динамического бейджа в шапке.
-3. `web/static/tuner_rules_ui.js` *(новый)* — приоритетная таблица правил (`↑`/`↓`), комбинированные условия (программы + расписание + нагрузка), управление чипами программ и каталог/пикер процессов.
-4. `web/static/style.css` — стили чипов, кнопок подсказок `?`, строк приоритета правил и адаптив для мобильных экранов PWA.
-5. `web/templates/index.html` — подключаем `tuner_rules_ui.js`.
+### План (Пачка 3 — живой конструктор Rainmeter поверх обоев, UI и проверка проекта)
+1. `web/templates/partials/tab_rainmeter.html` *(новый)* — панель проверки/докачки Rainmeter, 3 макета размера, переключатель `МБ/с` / `Мбит/с`, кастомизация внешнего вида (цвета, прозрачность, Frosted Glass, скругление, отступы, шрифт) и живое превью на фоне обоев.
+2. `web/templates/partials/tab_tools.html` — подключаем карточку конструктора Rainmeter на вкладке «Инструменты».
+3. `web/static/rainmeter_ui.js` *(новый)* — мгновенное интерактивное обновление превью, синхронизация с темой `tbr`, проверка/скачивание компонентов, установка в один клик и экспорт `.rmskin`.
+4. `web/templates/index.html` — подключаем `rainmeter_ui.js`.
+5. `web/static/common.js` — автозагрузка конструктора Rainmeter при переходе и обновлении вкладки `tools`.
+6. `v` — добавляем `VERSION` и все новые файлы Rainmeter-конструктора в `REQUIRED_FILES`.
 
 ---
 
-#### `web/templates/partials/tab_tuner.html`
+#### `web/templates/partials/tab_rainmeter.html` *(новый файл)*
 ```html
-<!-- Адаптивный авто-тюнер qBittorrent (ТЗ #58 Апгрейд) -->
-<div class="card admin-only" id="tuner-main-card">
+<!-- Конструктор десктопного виджета Rainmeter -->
+<div class="card admin-only" id="rainmeter-card" style="grid-column: 1 / -1;">
     <div class="row-between mb-8">
         <div class="row-gap" style="flex-wrap:wrap;">
-            <div class="card-title" style="margin:0; white-space:nowrap;">🎛️ АВТО-ТЮНЕР qB</div>
-            <span id="tuner-reason-badge" class="badge badge-pause">Выключен</span>
-            <button id="tuner-btn-clear-ov" class="btn btn-secondary btn-xs hidden" onclick="clearTunerOverride()">🔄 Вернуть авто</button>
+            <div class="card-title" style="margin:0;">🖥️ ВИДЖЕТ ДЛЯ РАБОЧЕГО СТОЛА (RAINMETER)</div>
+            <span id="rm-env-badge" class="badge badge-pause">Проверка...</span>
+            <span id="rm-viewer-badge" class="badge badge-dl" title="В конфиг вшивается только read-only токен Viewer">🔒 Токен: Viewer</span>
         </div>
         <div class="row-gap" style="flex-wrap:wrap;">
-            <div id="tuner-mode-pills" class="row-gap" style="flex-wrap:wrap; gap:4px;"></div>
-            <label class="row-gap pointer lbl-xs no-wrap" style="margin-left:4px;"><input type="checkbox" id="tuner-auto-chk" onchange="toggleTunerAutoSwitch()"> <b>Авто</b></label>
-            <button class="btn btn-secondary btn-xs" onclick="restoreTunerBaseline()">♻️ Вернуть исходные настройки qB</button>
+            <button class="btn btn-secondary btn-xs" onclick="prepareRainmeterParts()">🔎 Проверить и скачать недостающие части</button>
+            <button id="rm-btn-launch-inst" class="btn btn-xs hidden" onclick="launchRainmeterExe()">🚀 Запустить установщик</button>
+            <button id="rm-btn-install" class="btn btn-xs" onclick="installRainmeterLocal()">⚡ Установить в Rainmeter</button>
+            <button class="btn btn-secondary btn-xs" onclick="downloadRmskinPkg()">📦 Скачать .rmskin</button>
         </div>
     </div>
 
-    <!-- Метрики в реальном времени -->
-    <div class="tuner-telemetry-grid mb-10">
-        <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap" id="tel-disk-title">Загрузка диска</div><div id="tel-disk" class="val-sm">—</div></div>
-        <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Проц (другие прог.)</div><div id="tel-cpu" class="val-sm">—</div></div>
-        <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Запас памяти (RAM)</div><div id="tel-ram" class="val-sm">—</div></div>
-        <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Канал qB</div><div id="tel-chan" class="val-sm accent-txt">—</div></div>
-        <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Сеть (другие прог.)</div><div id="tel-net" class="val-sm">—</div></div>
-        <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Пиров / Заполн.</div><div id="tel-slots" class="val-sm blue-txt">—</div></div>
-    </div>
-
-    <!-- Лента решений -->
-    <div class="scroll-box mb-12" style="max-height:135px; border:1px solid var(--border); border-radius:6px;">
-        <table>
-            <thead><tr><th>Время</th><th>Профиль</th><th>Событие</th><th>Причина</th><th>Пиры</th></tr></thead>
-            <tbody id="tuner-history-tbody"><tr><td colspan="5" class="center-msg">Нет событий</td></tr></tbody>
-        </table>
+    <div id="rm-env-status-box" class="card mb-10" style="background:var(--bg-input); padding:8px 12px; font-size:12px;">
+        Проверка окружения Rainmeter...
     </div>
 
     <div class="tuner-columns-grid">
-        <!-- Левая колонка: Конструктор профилей -->
+        <!-- Левая колонка: Настройки конструктора -->
         <div class="tuner-box">
-            <div class="row-between mb-8" style="gap:6px;">
-                <select id="tp-profile-select" class="form-control grow-1" style="font-weight:700;" onchange="selectTunerProfile(this.value)"></select>
-                <div class="row-gap" style="gap:4px; flex-wrap:wrap;">
-                    <button class="btn btn-secondary btn-xs" onclick="createNewTunerProfile()" title="Создать новый профиль">+ Новый</button>
-                    <button class="btn btn-secondary btn-xs" onclick="cloneTunerProfile()" title="Клонировать текущий профиль">📋 Клон</button>
-                    <button class="btn btn-secondary btn-xs" onclick="renameTunerProfile()" title="Переименовать / сменить иконку">✏️</button>
-                    <button class="btn btn-danger btn-xs" onclick="deleteTunerProfile()" title="Удалить профиль">🗑️</button>
-                </div>
-            </div>
             <div class="row-between mb-8">
-                <button class="btn btn-secondary btn-xs" onclick="resetBuiltinTunerPresets()">🔄 Сбросить стандартные</button>
-                <button class="btn btn-xs" onclick="saveTunerProfile()">💾 Сохранить профиль</button>
-            </div>
-
-            <div class="tuner-section-title">ПИРЫ ОТДАЧИ (СЛОТЫ)</div>
-            <div class="tuner-fields-row mb-8">
-                <div class="tuner-field"><span class="lbl-micro">Мин. пиров</span><input id="tp-mu-min" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field"><span class="lbl-micro">Макс. пиров</span><input id="tp-mu-max" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field"><span class="lbl-micro">Стартовых</span><input id="tp-mu-start" type="number" class="form-control tuner-num-input"></div>
+                <span class="lbl-sm" style="margin:0; font-weight:700;">⚙️ МАКЕТ И МОДУЛИ</span>
+                <button class="btn btn-xs" onclick="saveRainmeterCfg()">💾 Сохранить</button>
             </div>
 
             <div class="tuner-fields-row mb-8">
                 <div class="tuner-field grow-1">
-                    <span class="lbl-micro">Макс. активных раздач</span>
-                    <select id="tp-act-mode" class="form-control" onchange="syncTunerDisabledStates()">
-                        <option value="keep">Не менять (эталон)</option>
-                        <option value="range">Диапазон Min..Max</option>
-                        <option value="fixed">Фиксированное число</option>
+                    <span class="lbl-micro">Макет размера</span>
+                    <select id="rm-layout" class="form-control" onchange="onRmCfgChange()">
+                        <option value="compact">Компактный (скорость + диск)</option>
+                        <option value="standard">Стандартный (+ канал, qB, тюнер)</option>
+                        <option value="radar">Расширенный («Сидбокс-радар» + график + Топ-3)</option>
                     </select>
                 </div>
-                <div class="tuner-field" id="wrap-tp-act-min"><span class="lbl-micro">Min</span><input id="tp-act-min" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field" id="wrap-tp-act-max"><span class="lbl-micro">Max</span><input id="tp-act-max" type="number" class="form-control tuner-num-input"></div>
+                <div class="tuner-field">
+                    <span class="lbl-micro">Единицы скорости</span>
+                    <select id="rm-speed-unit" class="form-control" onchange="onRmCfgChange()">
+                        <option value="mbs">МБ/с (MiB/s)</option>
+                        <option value="mbps">Мбит/с (Mbit/s)</option>
+                    </select>
+                </div>
             </div>
 
-            <div class="tuner-section-title">ЦЕЛЬ КАНАЛА И СКОРОСТИ</div>
+            <div class="row-wrap mb-8" style="gap:10px;">
+                <label class="lbl-xs pointer"><input id="rm-show-speed" type="checkbox" checked onchange="onRmCfgChange()"> Скорость Up/DL</label>
+                <label class="lbl-xs pointer"><input id="rm-show-chan" type="checkbox" checked onchange="onRmCfgChange()"> Полоса канала %</label>
+                <label class="lbl-xs pointer"><input id="rm-show-disk" type="checkbox" checked onchange="onRmCfgChange()"> Место на диске</label>
+                <label class="lbl-xs pointer"><input id="rm-show-qb" type="checkbox" checked onchange="onRmCfgChange()"> Статус qB и алерты</label>
+                <label class="lbl-xs pointer"><input id="rm-show-tuner" type="checkbox" checked onchange="onRmCfgChange()"> Режим авто-тюнера</label>
+                <label class="lbl-xs pointer"><input id="rm-show-graph" type="checkbox" checked onchange="onRmCfgChange()"> Мини-график</label>
+                <label class="lbl-xs pointer"><input id="rm-show-top3" type="checkbox" checked onchange="onRmCfgChange()"> Топ-3 раздачи</label>
+            </div>
+
+            <div class="tuner-section-title">ВНЕШНИЙ ВИД И ПОВЕДЕНИЕ</div>
             <div class="tuner-fields-row mb-8">
-                <div class="tuner-field"><span class="lbl-micro">Цель канала (От %)</span><input id="tp-ch-min" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field"><span class="lbl-micro">Цель канала (До %)</span><input id="tp-ch-max" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field"><span class="lbl-micro">Потолок Up (0=∞)</span><input id="tp-up-pct" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field"><span class="lbl-micro">Потолок DL (0=∞)</span><input id="tp-dl-pct" type="number" class="form-control tuner-num-input"></div>
+                <div class="tuner-field grow-1">
+                    <span class="lbl-micro">Цветовая схема</span>
+                    <select id="rm-theme-mode" class="form-control" onchange="syncRmThemeMode()">
+                        <option value="custom">Свои цвета</option>
+                        <option value="sync">Синхронизировать с темой tbr</option>
+                    </select>
+                </div>
+                <div class="tuner-field"><span class="lbl-micro">Фон</span><input id="rm-bg-color" type="color" class="form-control" style="height:32px; padding:2px;" value="#1A1A20" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Текст</span><input id="rm-txt-color" type="color" class="form-control" style="height:32px; padding:2px;" value="#FFFFFF" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Акцент</span><input id="rm-acc-color" type="color" class="form-control" style="height:32px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
             </div>
 
             <div class="tuner-fields-row mb-8 align-end">
-                <label class="row-gap pointer lbl-xs no-wrap grow-1" style="padding-bottom:5px;">
-                    <input id="tp-sq-en" type="checkbox" onchange="syncTunerDisabledStates()"> <b>Ужимать при перегрузе</b>
-                </label>
-                <div class="tuner-field" id="wrap-tp-sq-up"><span class="lbl-micro">Сжать Up %</span><input id="tp-sq-up" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field" id="wrap-tp-sq-dl"><span class="lbl-micro">Сжать DL %</span><input id="tp-sq-dl" type="number" class="form-control tuner-num-input"></div>
-            </div>
-
-            <div class="tuner-section-title">ЗАЩИТА ЖЕЛЕЗА И ИНТЕРНЕТА</div>
-            <div class="tuner-guards-list mb-8">
-                <div class="tuner-guard-row" id="guard-row-disk">
-                    <label class="row-gap pointer lbl-xs tuner-guard-label no-wrap"><input id="tp-g-disk-en" type="checkbox" onchange="syncTunerDisabledStates()"> <span>Загрузка диска</span></label>
-                    <div class="tuner-field" style="flex:1.5 1 120px; min-width:105px;"><span class="lbl-micro">Какой диск</span><select id="tp-g-disk-target" class="form-control" style="padding:4px 6px; font-size:11px;" onchange="syncTunerDisabledStates()"></select></div>
-                    <div class="tuner-field"><span class="lbl-micro">Тревога %</span><input id="tp-g-disk-warn" type="number" class="form-control tuner-num-input"></div>
-                    <div class="tuner-field"><span class="lbl-micro">Крит. %</span><input id="tp-g-disk-crit" type="number" class="form-control tuner-num-input"></div>
-                    <div class="tuner-field"><span class="lbl-micro">Возврат %</span><input id="tp-g-disk-rec" type="number" class="form-control tuner-num-input"></div>
-                </div>
-                <div class="tuner-guard-row" id="guard-row-cpu">
-                    <label class="row-gap pointer lbl-xs tuner-guard-label no-wrap"><input id="tp-g-cpu-en" type="checkbox" onchange="syncTunerDisabledStates()"> <span>Проц (другие прог.)</span></label>
-                    <div class="tuner-field"><span class="lbl-micro">Тревога %</span><input id="tp-g-cpu-warn" type="number" class="form-control tuner-num-input"></div>
-                    <div class="tuner-field"><span class="lbl-micro">Возврат %</span><input id="tp-g-cpu-rec" type="number" class="form-control tuner-num-input"></div>
-                </div>
-                <div class="tuner-guard-row" id="guard-row-ram">
-                    <label class="row-gap pointer lbl-xs tuner-guard-label no-wrap"><input id="tp-g-ram-en" type="checkbox" onchange="syncTunerDisabledStates()"> <span>Запас памяти</span></label>
-                    <div class="tuner-field"><span class="lbl-micro">Мин. % (тревога)</span><input id="tp-g-ram-min" type="number" class="form-control tuner-num-input"></div>
-                    <div class="tuner-field"><span class="lbl-micro">Возврат %</span><input id="tp-g-ram-rec" type="number" class="form-control tuner-num-input"></div>
-                </div>
-                <div class="tuner-guard-row" id="guard-row-net">
-                    <label class="row-gap pointer lbl-xs tuner-guard-label no-wrap"><input id="tp-g-net-en" type="checkbox" onchange="syncTunerDisabledStates()"> <span>Сеть (другие прог.)</span></label>
-                    <div class="tuner-field"><span class="lbl-micro">Тревога %</span><input id="tp-g-net-warn" type="number" class="form-control tuner-num-input"></div>
-                    <div class="tuner-field"><span class="lbl-micro">Возврат %</span><input id="tp-g-net-rec" type="number" class="form-control tuner-num-input"></div>
-                </div>
-            </div>
-
-            <details class="tuner-details">
-                <summary>⚙️ Тонкие настройки пиров и задержек</summary>
-                <div class="tuner-details-body">
-                    <div class="tuner-fields-row mb-8 align-end">
-                        <div class="tuner-field"><span class="lbl-micro">Пиров отдачи на раздачу (Min)</span><input id="tp-pt-up-min" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Пиров отдачи на раздачу (Max)</span><input id="tp-pt-up-max" type="number" class="form-control tuner-num-input"></div>
-                        <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:5px;"><input id="tp-pt-up-auto" type="checkbox" onchange="syncTunerDisabledStates()"> Авто 28%</label>
-                    </div>
-                    <div class="tuner-fields-row mb-8 align-end">
-                        <div class="tuner-field"><span class="lbl-micro">Соединений всего (Min)</span><input id="tp-mc-min" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Соединений всего (Max)</span><input id="tp-mc-max" type="number" class="form-control tuner-num-input"></div>
-                        <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:5px;"><input id="tp-mc-auto" type="checkbox" onchange="syncTunerDisabledStates()"> Авто ×4</label>
-                    </div>
-                    <div class="tuner-fields-row mb-8">
-                        <div class="tuner-field"><span class="lbl-micro">Соед. на раздачу (Min)</span><input id="tp-pt-con-min" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Соед. на раздачу (Max)</span><input id="tp-pt-con-max" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Пауза перед разгоном (с) <span class="tuner-help" onclick="alert(this.title)" title="Сколько ждать после снижения пиров, прежде чем снова пробовать повышать">?</span></span><input id="tp-cd-sec" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Шаг прибавления пиров</span><input id="tp-step-up" type="number" class="form-control tuner-num-input"></div>
-                    </div>
-                    <label class="row-gap pointer lbl-xs no-wrap"><input id="tp-yield-turtle" type="checkbox"> Не мешать ручному лимиту скорости в qB</label>
-                </div>
-            </details>
-        </div>
-
-        <!-- Правая колонка: Общие настройки + Приоритетные правила -->
-        <div class="tuner-box">
-            <div class="row-between mb-8">
-                <span class="lbl-sm" style="margin:0; font-weight:700;">🧠 АВТОПЕРЕКЛЮЧЕНИЕ ПРОФИЛЕЙ</span>
-                <button class="btn btn-xs" onclick="saveTunerGlobalSettings()">💾 Общие</button>
-            </div>
-            <div class="tuner-fields-row mb-8">
-                <div class="tuner-field grow-1"><span class="lbl-micro">Профиль по умолчанию</span><select id="tr-def-profile" class="form-control"></select></div>
-                <div class="tuner-field"><span class="lbl-micro">Частота проверки ПК (сек) <span class="tuner-help" onclick="alert(this.title)" title="Как часто проверять запущенные игры и загрузку системы (2..30 сек)">?</span></span><input id="tr-poll-sec" type="number" min="2" max="30" class="form-control tuner-num-input" value="3"></div>
                 <div class="tuner-field grow-1">
-                    <span class="lbl-micro">Если я переключил вручную:</span>
-                    <select id="tr-ov-policy" class="form-control">
-                        <option value="2h">Уступать 2 часа</option>
-                        <option value="until_window">До конца текущего окна</option>
-                        <option value="until_rule">Пока не сработает правило</option>
+                    <span class="lbl-micro">Прозрачность фона: <b id="rm-opacity-lbl">88%</b></span>
+                    <input id="rm-opacity" type="range" min="0" max="100" value="88" oninput="onRmCfgChange()">
+                </div>
+                <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:6px;">
+                    <input id="rm-frosted" type="checkbox" checked onchange="onRmCfgChange()"> Матовое стекло (Win10/11)
+                </label>
+            </div>
+
+            <div class="tuner-fields-row mb-8">
+                <div class="tuner-field"><span class="lbl-micro">Скругление (px)</span><input id="rm-radius" type="number" min="0" max="30" value="12" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Отступы (px)</span><input id="rm-padding" type="number" min="4" max="32" value="12" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field grow-1">
+                    <span class="lbl-micro">Шрифт (@Resources\Fonts)</span>
+                    <select id="rm-font" class="form-control" onchange="onRmCfgChange()">
+                        <option value="Segoe UI">Segoe UI</option>
+                        <option value="Consolas">Consolas</option>
+                        <option value="Arial">Arial</option>
+                        <option value="Verdana">Verdana</option>
+                        <option value="Tahoma">Tahoma</option>
                     </select>
                 </div>
+                <div class="tuner-field"><span class="lbl-micro">Размер</span><input id="rm-font-size" type="number" min="8" max="18" value="10" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
             </div>
 
-            <div class="tuner-block-divider mb-8">
-                <div class="row-between mb-6">
-                    <span class="lbl-xs"><b>📋 Приоритет правил (сверху вниз):</b></span>
-                    <button class="btn btn-xs" onclick="openNewRuleForm()">+ Добавить правило</button>
-                </div>
-                <div id="tuner-rules-list" class="col-gap scroll-box" style="max-height:190px; gap:6px;"></div>
+            <div class="tuner-fields-row mb-8">
+                <div class="tuner-field"><span class="lbl-micro">Опрос (1..10 с)</span><input id="rm-poll-sec" type="number" min="1" max="10" value="2" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Порог диска (GiB)</span><input id="rm-disk-warn" type="number" min="0" value="20" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field grow-1"><span class="lbl-micro">URL сервера (пусто = авто)</span><input id="rm-server-url" class="form-control" placeholder="http://127.0.0.1:5000"></div>
             </div>
 
-            <!-- Форма правила -->
-            <div id="tuner-rule-editor" class="tuner-block-divider hidden">
-                <div class="row-between mb-6">
-                    <b id="tr-edit-title" class="lbl-xs accent-txt">Новое правило</b>
-                    <button class="btn btn-secondary btn-xs" onclick="cancelTunerRuleEdit()">✕</button>
+            <div style="border-top:1px dashed var(--border); padding-top:6px;">
+                <label class="row-gap pointer lbl-xs">
+                    <input id="rm-enable-controls" type="checkbox" onchange="onRmCfgChange()">
+                    <span>Опционально: быстрые кнопки на виджете (выкл по умолчанию)</span>
+                </label>
+                <div id="rm-controls-warn" class="lbl-xs orange-txt hidden" style="margin-top:4px;">
+                    ⚠️ Внимание: скин Rainmeter хранится открытым текстом в Documents — по умолчанию вшивается только read-only Viewer-токен.
                 </div>
-                <div class="tuner-fields-row mb-8">
-                    <div class="tuner-field grow-1"><span class="lbl-micro">Название правила</span><input id="tr-f-name" class="form-control" placeholder="Напр: Контра / Ночной турбо"></div>
-                    <div class="tuner-field grow-1"><span class="lbl-micro">Целевой профиль</span><select id="tr-f-target" class="form-control"></select></div>
-                </div>
-
-                <div class="tuner-rule-cond mb-6">
-                    <div class="row-between mb-6">
-                        <label class="row-gap pointer lbl-xs"><input id="tr-f-proc-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> <b>🎮 Отслеживаемые программы</b></label>
-                        <button type="button" class="btn btn-secondary btn-xs" onclick="openAppsPickerModal()">🔍 Выбрать программы</button>
-                    </div>
-                    <div id="tr-f-proc-chips" class="row-wrap" style="gap:4px;"></div>
-                </div>
-
-                <div class="tuner-rule-cond mb-6" id="tr-f-sched-box">
-                    <label class="row-gap pointer lbl-xs mb-6"><input id="tr-f-sched-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> <b>⏰ Расписание по времени</b></label>
-                    <div class="row-wrap mb-6" style="gap:6px;">
-                        <input id="tr-f-sched-start" type="time" class="form-control" style="width:95px;" value="01:00">
-                        <span>—</span>
-                        <input id="tr-f-sched-end" type="time" class="form-control" style="width:95px;" value="08:00">
-                    </div>
-                    <div class="row-wrap" style="gap:6px;">
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="0" checked> Пн</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="1" checked> Вт</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="2" checked> Ср</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="3" checked> Чт</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="4" checked> Пт</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="5" checked> Сб</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="6" checked> Вс</label>
-                    </div>
-                </div>
-
-                <div class="tuner-rule-cond mb-8" id="tr-f-ext-box">
-                    <label class="row-gap pointer lbl-xs mb-6"><input id="tr-f-ext-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> <b>⚡ Нагрузка от других программ</b></label>
-                    <div class="tuner-guard-row mb-6"><label class="lbl-xs tuner-guard-label no-wrap"><input id="tr-f-cpu-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> Проц %</label><div class="tuner-field"><span class="lbl-micro">Тревога</span><input id="tr-f-cpu-w" type="number" class="form-control tuner-num-input"></div><div class="tuner-field"><span class="lbl-micro">Возврат</span><input id="tr-f-cpu-r" type="number" class="form-control tuner-num-input"></div></div>
-                    <div class="tuner-guard-row mb-6"><label class="lbl-xs tuner-guard-label no-wrap"><input id="tr-f-net-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> Сеть %</label><div class="tuner-field"><span class="lbl-micro">Тревога</span><input id="tr-f-net-w" type="number" class="form-control tuner-num-input"></div><div class="tuner-field"><span class="lbl-micro">Возврат</span><input id="tr-f-net-r" type="number" class="form-control tuner-num-input"></div></div>
-                    <div class="tuner-guard-row mb-6"><label class="lbl-xs tuner-guard-label no-wrap"><input id="tr-f-ram-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> Память %</label><div class="tuner-field"><span class="lbl-micro">Мин.</span><input id="tr-f-ram-w" type="number" class="form-control tuner-num-input"></div><div class="tuner-field"><span class="lbl-micro">Возврат</span><input id="tr-f-ram-r" type="number" class="form-control tuner-num-input"></div></div>
-                    <div class="tuner-guard-row"><label class="lbl-xs tuner-guard-label no-wrap"><input id="tr-f-disk-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> Диск %</label><div class="tuner-field"><span class="lbl-micro">Тревога</span><input id="tr-f-disk-w" type="number" class="form-control tuner-num-input"></div><div class="tuner-field"><span class="lbl-micro">Возврат</span><input id="tr-f-disk-r" type="number" class="form-control tuner-num-input"></div></div>
-                </div>
-
-                <div class="tuner-fields-row mb-8">
-                    <div class="tuner-field"><span class="lbl-micro">Ждать при запуске (сек)</span><input id="tr-f-enter" type="number" class="form-control tuner-num-input" value="10"></div>
-                    <div class="tuner-field"><span class="lbl-micro">Ждать после закрытия (сек)</span><input id="tr-f-exit" type="number" class="form-control tuner-num-input" value="180"></div>
-                </div>
-                <div class="row-end"><button class="btn btn-secondary btn-xs" onclick="cancelTunerRuleEdit()">Отмена</button><button class="btn btn-xs" onclick="saveTunerRuleForm()">💾 Сохранить правило</button></div>
             </div>
         </div>
-    </div>
-</div>
 
-<!-- Диалог дружелюбного выбора программ -->
-<div id="tuner-apps-modal" class="modal-backdrop" onclick="if(event.target===this)closeAppsPickerModal()">
-    <div class="modal" style="max-width:640px; max-height:86vh; display:flex; flex-direction:column;">
-        <div class="row-between mb-8">
-            <div class="card-title" style="margin:0;">🎮 ВЫБОР ПРОГРАММ ДЛЯ ОТСЛЕЖИВАНИЯ</div>
-            <button class="btn btn-secondary btn-xs" onclick="closeAppsPickerModal()">Готово ✕</button>
-        </div>
-        <div id="apps-modal-selected" class="row-wrap mb-8" style="gap:4px;"></div>
-        <div class="row-gap mb-8">
-            <input id="apps-modal-search" class="form-control grow-1" placeholder="🔍 Поиск по названию (Counter-Strike, OBS, Photoshop)..." oninput="filterAppsCatalog()">
-            <input id="apps-modal-manual" class="form-control" style="width:155px;" placeholder="Свой .exe вручную">
-            <button class="btn btn-xs" onclick="addManualAppToRule()">+</button>
-        </div>
-        <div class="scroll-box" style="flex:1; max-height:52vh; border:1px solid var(--border); border-radius:6px; padding:8px;">
-            <div class="lbl-xs accent-txt mb-6"><b>📚 Популярные программы (работает и с телефона):</b></div>
-            <div id="apps-modal-catalog" class="col-gap mb-12" style="gap:8px;"></div>
-            <div class="row-between mb-6" style="border-top:1px dashed var(--border); padding-top:8px;">
-                <span class="lbl-xs blue-txt"><b>🖥️ Сейчас запущено на ПК:</b></span>
-                <div class="row-gap">
-                    <label class="lbl-xs pointer"><input id="apps-modal-sys" type="checkbox" onchange="loadRunningAppsForModal()"> Показать системные</label>
-                    <button class="btn btn-secondary btn-xs" onclick="loadRunningAppsForModal()">🔄</button>
-                </div>
+        <!-- Правая колонка: Живое предпросмотр-окно поверх обоев -->
+        <div class="tuner-box">
+            <div class="row-between mb-8">
+                <span class="lbl-sm" style="margin:0; font-weight:700;">🖼️ ЖИВОЕ ПРЕВЬЮ (РАБОЧИЙ СТОЛ)</span>
+                <span class="lbl-xs muted-text">Обновляется мгновенно</span>
             </div>
-            <div id="apps-modal-running" class="row-wrap" style="gap:5px;"></div>
+            <div id="rm-preview-wallpaper" style="flex:1; min-height:290px; border-radius:8px; padding:18px; display:flex; align-items:center; justify-content:center; background: radial-gradient(circle at 20% 20%, #1e3a5f 0%, #0f172a 45%, #311042 100%); border:1px solid var(--border); overflow:hidden;">
+                <div id="rm-preview-box" style="width:310px; border:1px solid rgba(255,255,255,0.14); transition:all 0.15s ease;"></div>
+            </div>
         </div>
     </div>
 </div>
@@ -258,712 +139,343 @@
 
 ---
 
-#### `web/static/tuner_ui.js`
+#### `web/templates/partials/tab_tools.html`
+```html
+<!-- TAB 6: Инструменты -->
+<div id="tab-tools" class="tab-content col-wide">
+    <div class="tools-grid">
+        {% include 'partials/tab_rainmeter.html' %}
+
+        <div class="card admin-only">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">🧯 АВАРИЙНЫЙ МАНИФЕСТ (DISASTER RECOVERY)</div>
+                <button class="btn btn-xs" onclick="createManifestNow()">📥 Выгрузить сейчас</button>
+            </div>
+            <p class="muted-text mb-10">Компактный JSON со списком всех раздач, трекеров и готовыми magnet-ссылками. Хранятся только 2 последние копии.</p>
+            <label class="row-gap pointer lbl-xs mb-10">
+                <input type="checkbox" id="tools-manifest-weekly" onchange="toggleManifestWeeklyFromTools()">
+                <span>Создавать резервный список еженедельно</span>
+            </label>
+            <div id="tools-manifest-list" class="col-gap" style="font-size:12px;"><span class="muted-text">Загрузка списка манифестов...</span></div>
+        </div>
+
+        <div class="card" id="tools-achievements-card">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">🏆 АЧИВКИ И ЗАЛ СЛАВЫ СИДЕРА</div>
+                <div class="row-gap">
+                    <span id="ach-progress-badge" class="badge badge-up">0 / 11</span>
+                    <button class="btn btn-secondary btn-xs" onclick="loadAchievements()">🔄</button>
+                </div>
+            </div>
+            <div id="ach-grid" class="grid-2" style="gap:8px; max-height:280px; overflow-y:auto;"><span class="muted-text">Загрузка достижений...</span></div>
+        </div>
+
+        <div class="card admin-only">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">🩺 ДОКТОР ОКРУЖЕНИЯ</div>
+                <div class="row-gap">
+                    <button class="btn btn-secondary btn-xs" onclick="runEnvDoctor()">🔎 Проверить</button>
+                    <button id="btn-doctor-copy-md" class="btn btn-xs hidden" onclick="copyDoctorReport()">📋 Отчёт GitHub</button>
+                </div>
+            </div>
+            <p class="muted-text mb-8">Проверка API qB, прав `BT_backup`, целостности 5 SQLite-БД (WAL) и рассинхрона времени.</p>
+            <div id="doctor-results-box" style="font-size:12px;"><span class="muted-text">Нажмите «Проверить»</span></div>
+        </div>
+
+        <div class="card admin-only">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">🛡️ СЕЙФ КОНФИГОВ qB (CONFIG VAULT)</div>
+                <button class="btn btn-xs" onclick="createQbVaultBackup()">💾 Снимок</button>
+            </div>
+            <div class="row-gap mb-8">
+                <input type="text" id="qb-vault-dir" class="form-control grow-1" placeholder="Папка конфигов qB (авто)">
+                <button class="btn btn-secondary btn-xs" onclick="saveQbVaultDir()">Ок</button>
+            </div>
+            <div id="qb-vault-list" class="col-gap scroll-box" style="max-height:170px; font-size:12px;"><span class="muted-text">Загрузка...</span></div>
+        </div>
+
+        {% include 'partials/tab_net_ops.html' %}
+
+        <div class="card admin-only" style="grid-column: 1 / -1;">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">🔐 АКТИВНЫЕ СЕССИИ И БЕЗОПАСНОСТЬ</div>
+                <div class="row-gap">
+                    <button class="btn btn-secondary btn-xs" onclick="loadActiveSessions()">🔄</button>
+                    <button class="btn btn-danger btn-xs" onclick="revokeOtherSessions()">🚪 Завершить остальные сессии</button>
+                </div>
+            </div>
+            <div id="sessions-list-box" class="col-gap scroll-box" style="max-height:170px; font-size:12px;"><span class="muted-text">Загрузка...</span></div>
+        </div>
+
+        <div class="card admin-only" style="grid-column: 1 / -1;">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">🗑️ КОРЗИНА SOFT-DELETE (_tbr_trash)</div>
+                <button class="btn btn-secondary btn-xs" onclick="loadTrashItems()">🔄</button>
+            </div>
+            <div class="scroll-box" style="max-height:220px; border:1px solid var(--border); border-radius:6px;">
+                <table>
+                    <thead><tr><th>Объект / Исходный путь</th><th>Размер</th><th>Автоудаление</th><th>Действие</th></tr></thead>
+                    <tbody id="trash-tbody"><tr><td colspan="4" class="center-msg">Загрузка...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        {% include 'partials/tab_hygiene_cards.html' %}
+
+        <div class="card admin-only" id="tools-orphan-card" style="grid-column: 1 / -1;">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">🧹 СКАНЕР «СИРОТ» НА ДИСКЕ (ORPHAN FILES FINDER)</div>
+                <div class="row-gap">
+                    <button class="btn btn-secondary btn-xs" onclick="scanOrphans()">🔎 Сканировать папки</button>
+                    <button id="btn-delete-orphans" class="btn btn-danger btn-xs hidden" onclick="deleteSelectedOrphans()">🗑️ В корзину _tbr_trash</button>
+                </div>
+            </div>
+            <div class="row-wrap mb-8" style="gap:8px;">
+                <input type="text" id="orphan-custom-root" class="form-control grow-1" placeholder="Опционально: свой путь корневой папки (пусто = автоопределение из qB)">
+                <span id="orphan-summary" class="badge badge-pause">Не сканировалось</span>
+            </div>
+            <div id="orphan-roots-info" class="lbl-xs muted-text mb-8"></div>
+            <div class="scroll-box" style="max-height:260px; border:1px solid var(--border); border-radius:6px;">
+                <table>
+                    <thead><tr><th style="width:28px;"><input type="checkbox" id="orphan-chk-all" onchange="toggleAllOrphans(this)"></th><th>Имя / Путь</th><th>Тип</th><th>Размер</th><th>Изменён</th></tr></thead>
+                    <tbody id="orphan-tbody"><tr><td colspan="5" class="center-msg">Нажмите «Сканировать папки»</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card admin-only" id="tools-audit-card" style="grid-column: 1 / -1;">
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;">📜 ЛЕНТА СОБЫТИЙ / МИНИ-АУДИТ (ПОСЛЕДНИЕ 1000)</div>
+                <div class="row-gap">
+                    <select id="audit-cat-filter" class="form-control" style="width:150px; padding:3px 6px; font-size:12px;" onchange="loadAuditLog()">
+                        <option value="">Все категории</option><option value="auth">🔑 Авторизация</option>
+                        <option value="automation">🤖 Автопилот</option><option value="merger">🔀 Мерджер</option>
+                        <option value="system">⚙️ Система</option>
+                    </select>
+                    <button class="btn btn-secondary btn-xs" onclick="loadAuditLog()">🔄</button>
+                </div>
+            </div>
+            <div class="scroll-box" style="max-height:260px; border:1px solid var(--border); border-radius:6px;">
+                <table>
+                    <thead><tr><th>Время</th><th>Категория</th><th>Актор</th><th>Событие</th><th>Детали</th></tr></thead>
+                    <tbody id="audit-tbody"><tr><td colspan="5" class="center-msg">Загрузка событий...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+```
+
+---
+
+#### `web/static/rainmeter_ui.js` *(новый файл)*
 ```javascript
-// web/static/tuner_ui.js
-let _tunerProfiles = [];
-let _tunerCurProfileId = 'performance';
-let _tunerAvailableDisks = [];
-let _tunerState = {};
+// web/static/rainmeter_ui.js
+let _rmLastInstallerPath = '';
+let _rmLiveSnap = null;
 
-function getProfileLabel(pid) {
-    const p = _tunerProfiles.find(x => x.id === pid);
-    return p ? `${p.icon} ${p.name}` : pid;
-}
-
-function syncTunerDisabledStates() {
-    const setGroupState = (chkId, rowId, inputIds) => {
-        const en = Boolean(document.getElementById(chkId)?.checked);
-        document.getElementById(rowId)?.classList.toggle('tuner-row-disabled', !en);
-        inputIds.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = !en; });
-    };
-
-    setGroupState('tp-g-disk-en', 'guard-row-disk', ['tp-g-disk-target', 'tp-g-disk-warn', 'tp-g-disk-crit', 'tp-g-disk-rec']);
-    setGroupState('tp-g-cpu-en', 'guard-row-cpu', ['tp-g-cpu-warn', 'tp-g-cpu-rec']);
-    setGroupState('tp-g-ram-en', 'guard-row-ram', ['tp-g-ram-min', 'tp-g-ram-rec']);
-    setGroupState('tp-g-net-en', 'guard-row-net', ['tp-g-net-warn', 'tp-g-net-rec']);
-
-    const sqEn = Boolean(document.getElementById('tp-sq-en')?.checked);
-    ['tp-sq-up', 'tp-sq-dl'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.disabled = !sqEn;
-        document.getElementById(`wrap-${id}`)?.classList.toggle('tuner-row-disabled', !sqEn);
-    });
-
-    const actMode = document.getElementById('tp-act-mode')?.value || 'keep';
-    const minEl = document.getElementById('tp-act-min'), maxEl = document.getElementById('tp-act-max');
-    if (minEl) minEl.disabled = (actMode === 'keep');
-    if (maxEl) maxEl.disabled = (actMode !== 'range');
-    document.getElementById('wrap-tp-act-min')?.classList.toggle('tuner-row-disabled', actMode === 'keep');
-    document.getElementById('wrap-tp-act-max')?.classList.toggle('tuner-row-disabled', actMode !== 'range');
-
-    const ptUpAuto = Boolean(document.getElementById('tp-pt-up-auto')?.checked);
-    ['tp-pt-up-min', 'tp-pt-up-max'].forEach(id => { const e = document.getElementById(id); if (e) e.disabled = ptUpAuto; });
-
-    const mcAuto = Boolean(document.getElementById('tp-mc-auto')?.checked);
-    ['tp-mc-min', 'tp-mc-max'].forEach(id => { const e = document.getElementById(id); if (e) e.disabled = mcAuto; });
-}
-
-function _renderProfileSelectors(activeMode) {
-    const pills = document.getElementById('tuner-mode-pills');
-    if (pills) {
-        pills.innerHTML = `<button class="${activeMode === 'off' ? 'btn btn-xs' : 'btn btn-secondary btn-xs'}" onclick="setTunerMode('off')">Выкл</button>` +
-            _tunerProfiles.map(p => `<button class="${activeMode === p.id ? 'btn btn-xs' : 'btn btn-secondary btn-xs'}" onclick="setTunerMode('${escapeHtml(p.id)}')">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</button>`).join('');
-    }
-    const selEdit = document.getElementById('tp-profile-select');
-    if (selEdit) {
-        selEdit.innerHTML = _tunerProfiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</option>`).join('');
-        if (_tunerProfiles.some(p => p.id === _tunerCurProfileId)) selEdit.value = _tunerCurProfileId;
-        else if (_tunerProfiles.length) _tunerCurProfileId = _tunerProfiles[0].id;
-    }
-    ['tr-def-profile', 'tr-f-target'].forEach(id => {
-        const s = document.getElementById(id);
-        if (!s) return;
-        const cur = s.value;
-        s.innerHTML = _tunerProfiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</option>`).join('');
-        if (cur && _tunerProfiles.some(p => p.id === cur)) s.value = cur;
-    });
-}
-
-function _updateDiskSelectorOptions(selectedVal) {
-    const sel = document.getElementById('tp-g-disk-target');
-    if (!sel) return;
-    sel.innerHTML = '';
-    sel.add(new Option('Авто (по раздачам)', ''));
-    sel.add(new Option('Все диски (Max)', 'ALL'));
-    _tunerAvailableDisks.forEach(d => sel.add(new Option(`${d.path} (${d.free_fmt} своб.)`, d.path)));
-    sel.value = selectedVal || '';
-}
-
-async function loadTunerTab() {
-    if (typeof CURRENT_ROLE !== 'undefined' && CURRENT_ROLE !== 'admin') return;
-    await refreshTunerState(true);
-    if (typeof loadTunerRulesAndCatalog === 'function') await loadTunerRulesAndCatalog();
-}
-
-async function refreshTunerState(initEditors = false) {
+async function loadRainmeterTab() {
     if (typeof CURRENT_ROLE !== 'undefined' && CURRENT_ROLE !== 'admin') return;
     try {
-        const res = await api('/api/tuner/state');
-        if (!res.ok) return;
-        const d = await res.json();
-        _tunerState = d.state || {};
-        const tel = d.telemetry || {}, mode = _tunerState.mode || 'off';
-        _tunerAvailableDisks = d.available_disks || [];
-        if (Array.isArray(d.profiles)) _tunerProfiles = d.profiles;
-
-        _renderProfileSelectors(mode);
-        if (initEditors) {
-            selectTunerProfile(_tunerCurProfileId);
-            const pSec = document.getElementById('tr-poll-sec');
-            if (pSec) pSec.value = _tunerState.poll_interval_sec || 3;
-            const dSel = document.getElementById('tr-def-profile');
-            if (dSel) dSel.value = _tunerState.default_profile_id || 'performance';
-            const ovSel = document.getElementById('tr-ov-policy');
-            if (ovSel) ovSel.value = _tunerState.manual_override_policy || '2h';
+        const [stRes, snapRes] = await Promise.all([api('/api/rainmeter/status'), api('/api/widget/desktop')]);
+        if (snapRes.ok) _rmLiveSnap = await snapRes.json();
+        if (!stRes.ok) return;
+        const d = await stRes.json();
+        _applyRmEnvStatus(d.env || {});
+        _applyRmCfgToForm(d.config || {});
+        if (d.viewer_profile_name) {
+            const vb = document.getElementById('rm-viewer-badge');
+            if (vb) vb.textContent = `🔒 Токен: ${d.viewer_profile_name} (Viewer)`;
         }
-
-        const chk = document.getElementById('tuner-auto-chk');
-        if (chk) chk.checked = Boolean(_tunerState.auto_switch_enabled);
-
-        const reason = d.switch_reason || _tunerState.last_reason || 'Выключен';
-        const badge = document.getElementById('tuner-reason-badge');
-        if (badge) {
-            badge.textContent = reason;
-            badge.className = mode === 'off' ? 'badge badge-pause' : 'badge badge-up';
-        }
-        const hb = document.getElementById('tuner-header-badge');
-        if (hb) {
-            hb.textContent = mode === 'off' ? '🎛️ Тюнер: Выкл' : `🎛️ ${getProfileLabel(mode)}`;
-            hb.className = mode === 'off' ? 'badge badge-pause pointer admin-only' : 'badge badge-up pointer admin-only';
-        }
-        document.getElementById('tuner-btn-clear-ov')?.classList.toggle('hidden', !_tunerState.manual_override_mode);
-
-        const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-        setTxt('tel-disk-title', tel.monitored_disk_label ? `Загрузка диска (${tel.monitored_disk_label})` : 'Загрузка диска');
-        setTxt('tel-disk', tel.psutil_available === false ? 'нет psutil' : `${tel.disk_busy ?? 0}%`);
-        setTxt('tel-cpu', `${tel.cpu_ext ?? 0}%`);
-        setTxt('tel-ram', `${tel.ram_free ?? 0}%`);
-        setTxt('tel-chan', `${tel.channel_pct ?? 0}%`);
-        setTxt('tel-net', `${tel.net_ext_pct ?? 0}%`);
-        const curMu = (_tunerState.current_limits || {}).max_uploads || (_tunerState.baseline || {}).max_uploads || '—';
-        setTxt('tel-slots', `${curMu} (${tel.slots_fill_pct ?? 0}%)`);
-
-        const tbody = document.getElementById('tuner-history-tbody');
-        if (tbody) {
-            const hist = d.history || [];
-            tbody.innerHTML = hist.length ? hist.map(h => `
-                <tr><td>${escapeHtml(h.time)}</td><td>${escapeHtml(h.mode)}</td><td><span class="badge badge-pause">${escapeHtml(h.event_type)}</span></td><td style="white-space:normal;">${escapeHtml(h.reason)}</td><td>${h.old_slots}→${h.new_slots}</td></tr>
-            `).join('') : '<tr><td colspan="5" class="center-msg">Нет событий</td></tr>';
-        }
+        renderRainmeterPreview();
     } catch (e) {}
 }
 
-async function setTunerMode(mode) {
-    const res = await api('/api/tuner/mode', 'POST', { mode, is_manual: true });
-    if (!res.ok) return alert((await res.json()).error || 'Ошибка');
-    refreshTunerState();
-}
+function _applyRmEnvStatus(env) {
+    const badge = document.getElementById('rm-env-badge');
+    const box = document.getElementById('rm-env-status-box');
+    const instBtn = document.getElementById('rm-btn-install');
+    if (!badge || !box) return;
 
-async function toggleTunerAutoSwitch() {
-    const auto_switch = document.getElementById('tuner-auto-chk')?.checked || false;
-    const mode = auto_switch ? (_tunerState.default_profile_id || 'performance') : 'off';
-    await api('/api/tuner/mode', 'POST', { mode, auto_switch, is_manual: false });
-    refreshTunerState();
-}
-
-async function clearTunerOverride() {
-    await api('/api/tuner/mode', 'POST', { mode: _tunerState.default_profile_id || 'performance', clear_override: true, is_manual: false });
-    refreshTunerState();
-}
-
-async function restoreTunerBaseline() {
-    if (!confirm('Выключить тюнер и вернуть исходные настройки qBittorrent?')) return;
-    const res = await api('/api/tuner/restore_baseline', 'POST');
-    alert((await res.json()).message || 'Готово');
-    refreshTunerState();
-}
-
-async function saveTunerGlobalSettings() {
-    const res = await api('/api/tuner/settings', 'POST', {
-        poll_interval_sec: parseInt(document.getElementById('tr-poll-sec')?.value) || 3,
-        default_profile_id: document.getElementById('tr-def-profile')?.value || 'performance',
-        override_policy: document.getElementById('tr-ov-policy')?.value || '2h'
-    });
-    if (res.ok) { alert('✅ Общие настройки тюнера сохранены'); refreshTunerState(); }
-}
-
-function selectTunerProfile(pid) {
-    _tunerCurProfileId = pid;
-    const pObj = _tunerProfiles.find(x => x.id === pid);
-    if (!pObj) return;
-    const p = pObj.config || {}, g = p.guards || {};
-    const sv = (id, v) => { const e = document.getElementById(id); if (e) e.value = v ?? ''; };
-    const sc = (id, v) => { const e = document.getElementById(id); if (e) e.checked = Boolean(v); };
-
-    sv('tp-mu-min', p.max_uploads_min); sv('tp-mu-max', p.max_uploads_max); sv('tp-mu-start', p.max_uploads_start);
-    sv('tp-pt-up-min', p.per_torrent_up_min); sv('tp-pt-up-max', p.per_torrent_up_max); sc('tp-pt-up-auto', p.per_torrent_up_auto);
-    sv('tp-mc-min', p.max_connec_min); sv('tp-mc-max', p.max_connec_max); sc('tp-mc-auto', p.max_connec_auto);
-    sv('tp-pt-con-min', p.per_torrent_connec_min); sv('tp-pt-con-max', p.per_torrent_connec_max);
-    sv('tp-act-mode', p.active_uploads_mode || 'keep'); sv('tp-act-min', p.active_uploads_min); sv('tp-act-max', p.active_uploads_max);
-    sv('tp-ch-min', p.channel_target_min); sv('tp-ch-max', p.channel_target_max);
-    sv('tp-up-pct', p.up_limit_pct); sv('tp-dl-pct', p.dl_limit_pct);
-    sc('tp-sq-en', p.squeeze_enabled); sv('tp-sq-up', p.squeeze_up_pct); sv('tp-sq-dl', p.squeeze_dl_pct);
-    sv('tp-cd-sec', p.cooldown_sec); sv('tp-step-up', p.step_up_size); sc('tp-yield-turtle', p.yield_to_turtle);
-
-    _updateDiskSelectorOptions(g.disk?.target_disk || '');
-    sc('tp-g-disk-en', g.disk?.enabled); sv('tp-g-disk-warn', g.disk?.warn); sv('tp-g-disk-crit', g.disk?.crit); sv('tp-g-disk-rec', g.disk?.recover);
-    sc('tp-g-cpu-en', g.cpu?.enabled); sv('tp-g-cpu-warn', g.cpu?.warn); sv('tp-g-cpu-rec', g.cpu?.recover);
-    sc('tp-g-ram-en', g.ram?.enabled); sv('tp-g-ram-min', g.ram?.min_free); sv('tp-g-ram-rec', g.ram?.recover_free);
-    sc('tp-g-net-en', g.net?.enabled); sv('tp-g-net-warn', g.net?.warn_pct); sv('tp-g-net-rec', g.net?.recover_pct);
-    syncTunerDisabledStates();
-}
-
-function _collectProfileFormConfig() {
-    const iv = id => parseInt(document.getElementById(id)?.value) || 0;
-    const cb = id => Boolean(document.getElementById(id)?.checked);
-    return {
-        max_uploads_min: iv('tp-mu-min'), max_uploads_max: iv('tp-mu-max'), max_uploads_start: iv('tp-mu-start'),
-        per_torrent_up_min: iv('tp-pt-up-min'), per_torrent_up_max: iv('tp-pt-up-max'), per_torrent_up_auto: cb('tp-pt-up-auto'),
-        max_connec_min: iv('tp-mc-min'), max_connec_max: iv('tp-mc-max'), max_connec_auto: cb('tp-mc-auto'),
-        per_torrent_connec_min: iv('tp-pt-con-min'), per_torrent_connec_max: iv('tp-pt-con-max'),
-        active_uploads_mode: document.getElementById('tp-act-mode')?.value || 'keep',
-        active_uploads_min: iv('tp-act-min'), active_uploads_max: iv('tp-act-max'),
-        channel_target_min: iv('tp-ch-min'), channel_target_max: iv('tp-ch-max'),
-        up_limit_pct: iv('tp-up-pct'), dl_limit_pct: iv('tp-dl-pct'),
-        squeeze_enabled: cb('tp-sq-en'), squeeze_up_pct: iv('tp-sq-up'), squeeze_dl_pct: iv('tp-sq-dl'),
-        cooldown_sec: iv('tp-cd-sec'), step_up_size: iv('tp-step-up'), yield_to_turtle: cb('tp-yield-turtle'),
-        guards: {
-            disk: { enabled: cb('tp-g-disk-en'), target_disk: document.getElementById('tp-g-disk-target')?.value || '', warn: iv('tp-g-disk-warn'), crit: iv('tp-g-disk-crit'), recover: iv('tp-g-disk-rec') },
-            cpu:  { enabled: cb('tp-g-cpu-en'), warn: iv('tp-g-cpu-warn'), recover: iv('tp-g-cpu-rec') },
-            ram:  { enabled: cb('tp-g-ram-en'), min_free: iv('tp-g-ram-min'), recover_free: iv('tp-g-ram-rec') },
-            net:  { enabled: cb('tp-g-net-en'), warn_pct: iv('tp-g-net-warn'), recover_pct: iv('tp-g-net-rec') }
-        }
-    };
-}
-
-async function saveTunerProfile() {
-    const pObj = _tunerProfiles.find(x => x.id === _tunerCurProfileId);
-    if (!pObj) return;
-    const res = await api('/api/tuner/profiles', 'POST', { id: pObj.id, name: pObj.name, icon: pObj.icon, config: _collectProfileFormConfig() });
-    if (res.ok) { _tunerProfiles = (await res.json()).profiles || []; _renderProfileSelectors(_tunerState.mode || 'off'); alert(`✅ Профиль «${pObj.name}» сохранён`); }
-}
-
-async function createNewTunerProfile() {
-    const name = prompt('Название нового профиля:');
-    if (!name || !name.trim()) return;
-    const icon = prompt('Иконка (эмодзи):', '⚙️') || '⚙️';
-    const res = await api('/api/tuner/profiles', 'POST', { is_new: true, name: name.trim(), icon: icon.trim(), config: _collectProfileFormConfig() });
-    if (res.ok) { const d = await res.json(); _tunerProfiles = d.profiles; _tunerCurProfileId = d.profile.id; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(_tunerCurProfileId); }
-}
-
-async function cloneTunerProfile() {
-    const pObj = _tunerProfiles.find(x => x.id === _tunerCurProfileId);
-    const name = prompt('Название копии профиля:', pObj ? `${pObj.name} (копия)` : 'Копия');
-    if (!name || !name.trim()) return;
-    const res = await api('/api/tuner/profiles', 'POST', { clone_from: _tunerCurProfileId, name: name.trim(), icon: pObj?.icon || '⚙️' });
-    if (res.ok) { const d = await res.json(); _tunerProfiles = d.profiles; _tunerCurProfileId = d.profile.id; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(_tunerCurProfileId); }
-}
-
-async function renameTunerProfile() {
-    const pObj = _tunerProfiles.find(x => x.id === _tunerCurProfileId);
-    if (!pObj) return;
-    const name = prompt('Новое название профиля:', pObj.name);
-    if (!name || !name.trim()) return;
-    const icon = prompt('Иконка (эмодзи):', pObj.icon) || pObj.icon;
-    const res = await api('/api/tuner/profiles', 'POST', { id: pObj.id, name: name.trim(), icon: icon.trim(), config: _collectProfileFormConfig() });
-    if (res.ok) { _tunerProfiles = (await res.json()).profiles; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(pObj.id); }
-}
-
-async function deleteTunerProfile() {
-    const pObj = _tunerProfiles.find(x => x.id === _tunerCurProfileId);
-    if (!pObj || !confirm(`Удалить профиль «${pObj.name}»?\n(Если к нему привязаны правила автопереключения, они будут отключены)`)) return;
-    const res = await api('/api/tuner/profiles', 'POST', { delete_id: pObj.id });
-    const d = await res.json();
-    if (!res.ok || !d.success) return alert(d.message || 'Ошибка удаления');
-    _tunerProfiles = d.profiles;
-    _tunerCurProfileId = _tunerProfiles[0]?.id || 'performance';
-    _renderProfileSelectors(_tunerState.mode || 'off');
-    selectTunerProfile(_tunerCurProfileId);
-    if (typeof loadTunerRulesAndCatalog === 'function') loadTunerRulesAndCatalog();
-}
-
-async function resetBuiltinTunerPresets() {
-    if (!confirm('Восстановить 5 стандартных пресетов («Турбо / Ночь», «Производительность», «Баланс», «Игровой», «Тихий минимум»)? Пользовательские профили останутся на месте.')) return;
-    const res = await api('/api/tuner/profiles', 'POST', { reset_builtins: true });
-    if (res.ok) { _tunerProfiles = (await res.json()).profiles; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(_tunerCurProfileId); }
-}
-
-setInterval(() => {
-    if (!document.hidden && (typeof CURRENT_ROLE === 'undefined' || CURRENT_ROLE === 'admin')) refreshTunerState(false);
-}, 5000);
-```
-
----
-
-#### `web/static/tuner_rules_ui.js` *(новый файл)*
-```javascript
-// web/static/tuner_rules_ui.js
-let _tunerRulesList = [];
-let _editingRuleId = null;
-let _editingRuleApps = [];
-let _appsCatalog = [];
-let _friendlyAppsMap = {};
-
-async function loadTunerRulesAndCatalog() {
-    const [rRes, cRes] = await Promise.all([api('/api/tuner/rules'), api('/api/tuner/catalog')]);
-    if (rRes.ok) { _tunerRulesList = (await rRes.json()).rules || []; renderTunerRulesList(); }
-    if (cRes.ok) {
-        const c = await cRes.json();
-        _appsCatalog = c.catalog || [];
-        _friendlyAppsMap = c.friendly_map || {};
-    }
-}
-
-function _formatRuleSummary(r) {
-    const c = r.config || {}, parts = [];
-    if (c.processes?.enabled && c.processes.names?.length) parts.push(`🎮 Программы (${c.processes.names.length})`);
-    if (c.schedule?.enabled) parts.push(`⏰ ${c.schedule.start}–${c.schedule.end}`);
-    if (c.external_load?.enabled) parts.push('⚡ Нагрузка ПК');
-    return parts.join(' + ') || 'Нет условий';
-}
-
-function renderTunerRulesList() {
-    const box = document.getElementById('tuner-rules-list');
-    if (!box) return;
-    if (!_tunerRulesList.length) {
-        box.innerHTML = '<div class="center-msg lbl-xs muted-text">Правил пока нет. Нажмите «+ Добавить правило».</div>';
+    if (!env.local_supported) {
+        badge.className = 'badge badge-stall';
+        badge.textContent = 'Linux / Docker';
+        if (instBtn) instBtn.disabled = true;
+        box.innerHTML = `ℹ️ ${escapeHtml(env.message)} <a href="${escapeHtml(env.site_url)}" target="_blank" class="accent-txt">rainmeter.net</a> • <a href="${escapeHtml(env.releases_url)}" target="_blank" class="blue-txt">GitHub Releases</a>`;
         return;
     }
-    box.innerHTML = _tunerRulesList.map((r, idx) => `
-        <div class="tuner-rule-row ${r.enabled ? '' : 'tuner-row-disabled'}" style="opacity:${r.enabled ? '1' : '0.5'};">
-            <div class="row-gap" style="gap:6px; min-width:0; flex:1;">
-                <span class="badge badge-pause">#${idx + 1}</span>
-                <input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="toggleTunerRuleEnabled(${r.id}, this.checked)" title="Вкл/Выкл">
-                <div style="min-width:0; flex:1;">
-                    <div style="font-size:12px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(r.name)} → <span class="accent-txt">${escapeHtml(getProfileLabel(r.target_profile_id))}</span></div>
-                    <div class="lbl-micro">${escapeHtml(_formatRuleSummary(r))}</div>
-                </div>
-            </div>
-            <div class="row-gap" style="gap:3px;">
-                <button class="btn btn-secondary btn-xs" ${idx === 0 ? 'disabled' : ''} onclick="moveTunerRule(${r.id}, 'up')">⬆️</button>
-                <button class="btn btn-secondary btn-xs" ${idx === _tunerRulesList.length - 1 ? 'disabled' : ''} onclick="moveTunerRule(${r.id}, 'down')">⬇️</button>
-                <button class="btn btn-secondary btn-xs" onclick="editTunerRule(${r.id})">✏️</button>
-                <button class="btn btn-danger btn-xs" onclick="deleteTunerRule(${r.id})">🗑️</button>
-            </div>
-        </div>
-    `).join('');
+
+    if (instBtn) instBtn.disabled = false;
+    if (env.rainmeter_installed) {
+        badge.className = 'badge badge-up';
+        badge.textContent = env.rainmeter_running ? '🟢 Rainmeter запущен' : '🟡 Rainmeter установлен';
+        box.innerHTML = `
+            ✅ <b>Rainmeter найден:</b> <code>${escapeHtml(env.rainmeter_exe)}</code><br>
+            <span class="lbl-xs muted-text">Папка скинов: ${escapeHtml(env.skins_dir)} • Скин tbrPRO: <b>${env.skin_installed ? 'Установлен' : 'Не установлен'}</b> • Шрифты: <b>${env.fonts_ok ? 'OK' : 'Будут скопированы'}</b></span>
+        `;
+    } else {
+        badge.className = 'badge badge-err';
+        badge.textContent = '🔴 Rainmeter не установлен';
+        box.innerHTML = `
+            ⚠️ <b>Rainmeter не установлен на этом ПК.</b> Нажмите <b>«Проверить и скачать недостающие части»</b> справа или скачайте вручную:
+            <a href="${escapeHtml(env.site_url)}" target="_blank" class="accent-txt">Официальный сайт</a> •
+            <a href="${escapeHtml(env.releases_url)}" target="_blank" class="blue-txt">GitHub Releases</a>
+        `;
+    }
 }
 
-function syncRuleFormDisabledStates() {
-    const prEn = Boolean(document.getElementById('tr-f-proc-en')?.checked);
-    document.getElementById('tr-f-proc-chips')?.classList.toggle('tuner-row-disabled', !prEn);
-
-    const scEn = Boolean(document.getElementById('tr-f-sched-en')?.checked);
-    document.getElementById('tr-f-sched-start').disabled = !scEn;
-    document.getElementById('tr-f-sched-end').disabled = !scEn;
-    document.querySelectorAll('.tr-f-day').forEach(d => { d.disabled = !scEn; });
-
-    const exEn = Boolean(document.getElementById('tr-f-ext-en')?.checked);
-    ['cpu', 'net', 'ram', 'disk'].forEach(k => {
-        const chk = document.getElementById(`tr-f-${k}-en`);
-        if (chk) chk.disabled = !exEn;
-        const subEn = exEn && Boolean(chk?.checked);
-        ['w', 'r'].forEach(s => { const inp = document.getElementById(`tr-f-${k}-${s}`); if (inp) inp.disabled = !subEn; });
-    });
+function _applyRmCfgToForm(c) {
+    const sv = (id, v) => { const e = document.getElementById(id); if (e && v !== undefined) e.value = v; };
+    const sc = (id, v) => { const e = document.getElementById(id); if (e && v !== undefined) e.checked = Boolean(v); };
+    sv('rm-layout', c.layout || 'standard');
+    sv('rm-speed-unit', c.speed_unit || 'mbs');
+    sc('rm-show-speed', c.show_speed); sc('rm-show-chan', c.show_channel_bar);
+    sc('rm-show-disk', c.show_disk); sc('rm-show-qb', c.show_qb_status);
+    sc('rm-show-tuner', c.show_tuner); sc('rm-show-graph', c.show_graph);
+    sc('rm-show-top3', c.show_top3); sc('rm-enable-controls', c.enable_controls);
+    sv('rm-theme-mode', c.theme_mode || 'custom');
+    sv('rm-bg-color', c.bg_color || '#1A1A20');
+    sv('rm-txt-color', c.text_color || '#FFFFFF');
+    sv('rm-acc-color', c.accent_color || '#2ECC71');
+    sv('rm-opacity', c.bg_opacity ?? 88);
+    sc('rm-frosted', c.frosted_glass);
+    sv('rm-radius', c.border_radius ?? 12);
+    sv('rm-padding', c.padding ?? 12);
+    sv('rm-font', c.font_name || 'Segoe UI');
+    sv('rm-font-size', c.font_size ?? 10);
+    sv('rm-poll-sec', c.poll_sec ?? 2);
+    sv('rm-disk-warn', c.disk_warn_gb ?? 20);
+    sv('rm-server-url', c.server_url || '');
+    if (c.theme_mode === 'sync') syncRmThemeMode();
 }
 
-function _renderAppChipHtml(exe, removable = true) {
-    const meta = _friendlyAppsMap[exe.toLowerCase()];
-    const lbl = meta ? `${meta.icon} ${meta.name}` : `🖥️ ${exe}`;
-    const btn = removable ? ` <b class="pointer" onclick="removeAppFromRule('${escapeHtml(exe)}')">×</b>` : '';
-    return `<span class="tuner-chip">${escapeHtml(lbl)}${btn}</span>`;
-}
-
-function renderRuleAppChips() {
-    const box = document.getElementById('tr-f-proc-chips');
-    if (box) box.innerHTML = _editingRuleApps.length ? _editingRuleApps.map(e => _renderAppChipHtml(e, true)).join('') : '<span class="lbl-xs muted-text">Программы не выбраны</span>';
-    const mBox = document.getElementById('apps-modal-selected');
-    if (mBox) mBox.innerHTML = _editingRuleApps.map(e => _renderAppChipHtml(e, true)).join('');
-}
-
-function removeAppFromRule(exe) {
-    _editingRuleApps = _editingRuleApps.filter(x => x.toLowerCase() !== exe.toLowerCase());
-    renderRuleAppChips();
-    filterAppsCatalog();
-}
-
-function toggleAppInRule(exe) {
-    const low = exe.toLowerCase();
-    if (_editingRuleApps.some(x => x.toLowerCase() === low)) _editingRuleApps = _editingRuleApps.filter(x => x.toLowerCase() !== low);
-    else _editingRuleApps.push(exe);
-    renderRuleAppChips();
-    filterAppsCatalog();
-}
-
-function addManualAppToRule() {
-    const inp = document.getElementById('apps-modal-manual');
-    const val = (inp?.value || '').trim();
-    if (!val) return;
-    if (!_editingRuleApps.some(x => x.toLowerCase() === val.toLowerCase())) _editingRuleApps.push(val);
-    inp.value = '';
-    renderRuleAppChips();
-}
-
-function openNewRuleForm() {
-    _editingRuleId = null;
-    _editingRuleApps = [];
-    document.getElementById('tr-edit-title').textContent = 'Новое правило';
-    document.getElementById('tr-f-name').value = '';
-    document.getElementById('tr-f-proc-en').checked = true;
-    document.getElementById('tr-f-sched-en').checked = false;
-    document.getElementById('tr-f-ext-en').checked = false;
-    document.getElementById('tr-f-cpu-en').checked = true; document.getElementById('tr-f-cpu-w').value = 45; document.getElementById('tr-f-cpu-r').value = 25;
-    document.getElementById('tr-f-net-en').checked = true; document.getElementById('tr-f-net-w').value = 25; document.getElementById('tr-f-net-r').value = 12;
-    document.getElementById('tr-f-ram-en').checked = false; document.getElementById('tr-f-ram-w').value = 15; document.getElementById('tr-f-ram-r').value = 25;
-    document.getElementById('tr-f-disk-en').checked = false; document.getElementById('tr-f-disk-w').value = 70; document.getElementById('tr-f-disk-r').value = 45;
-    document.getElementById('tr-f-enter').value = 10; document.getElementById('tr-f-exit').value = 180;
-    renderRuleAppChips();
-    syncRuleFormDisabledStates();
-    document.getElementById('tuner-rule-editor').classList.remove('hidden');
-}
-
-function editTunerRule(rid) {
-    const r = _tunerRulesList.find(x => x.id === rid);
-    if (!r) return;
-    _editingRuleId = rid;
-    const c = r.config || {}, pr = c.processes || {}, sc = c.schedule || {}, ex = c.external_load || {};
-    _editingRuleApps = [...(pr.names || [])];
-    document.getElementById('tr-edit-title').textContent = `Редактирование: ${r.name}`;
-    document.getElementById('tr-f-name').value = r.name || '';
-    document.getElementById('tr-f-target').value = r.target_profile_id || 'comfort';
-    document.getElementById('tr-f-proc-en').checked = Boolean(pr.enabled);
-    document.getElementById('tr-f-sched-en').checked = Boolean(sc.enabled);
-    document.getElementById('tr-f-sched-start').value = sc.start || '01:00';
-    document.getElementById('tr-f-sched-end').value = sc.end || '08:00';
-    document.querySelectorAll('.tr-f-day').forEach(d => { d.checked = (sc.days || [0,1,2,3,4,5,6]).includes(parseInt(d.value)); });
-    document.getElementById('tr-f-ext-en').checked = Boolean(ex.enabled);
-    document.getElementById('tr-f-cpu-en').checked = Boolean(ex.cpu_enabled); document.getElementById('tr-f-cpu-w').value = ex.cpu_warn ?? 45; document.getElementById('tr-f-cpu-r').value = ex.cpu_recover ?? 25;
-    document.getElementById('tr-f-net-en').checked = Boolean(ex.net_enabled); document.getElementById('tr-f-net-w').value = ex.net_warn_pct ?? 25; document.getElementById('tr-f-net-r').value = ex.net_recover_pct ?? 12;
-    document.getElementById('tr-f-ram-en').checked = Boolean(ex.ram_enabled); document.getElementById('tr-f-ram-w').value = ex.ram_min_free ?? 15; document.getElementById('tr-f-ram-r').value = ex.ram_recover_free ?? 25;
-    document.getElementById('tr-f-disk-en').checked = Boolean(ex.disk_enabled); document.getElementById('tr-f-disk-w').value = ex.disk_warn ?? 70; document.getElementById('tr-f-disk-r').value = ex.disk_recover ?? 45;
-    document.getElementById('tr-f-enter').value = c.enter_sec ?? 10; document.getElementById('tr-f-exit').value = c.exit_sec ?? 180;
-    renderRuleAppChips();
-    syncRuleFormDisabledStates();
-    document.getElementById('tuner-rule-editor').classList.remove('hidden');
-}
-
-function cancelTunerRuleEdit() {
-    document.getElementById('tuner-rule-editor').classList.add('hidden');
-}
-
-async function saveTunerRuleForm() {
-    const iv = id => parseInt(document.getElementById(id)?.value) || 0;
-    const cb = id => Boolean(document.getElementById(id)?.checked);
-    const existing = _editingRuleId ? _tunerRulesList.find(x => x.id === _editingRuleId) : null;
-    const payload = {
-        id: _editingRuleId,
-        name: document.getElementById('tr-f-name').value.trim() || 'Новое правило',
-        enabled: existing ? Boolean(existing.enabled) : true,
-        target_profile_id: document.getElementById('tr-f-target').value,
-        config: {
-            processes: { enabled: cb('tr-f-proc-en'), names: _editingRuleApps },
-            schedule: { enabled: cb('tr-f-sched-en'), start: document.getElementById('tr-f-sched-start').value, end: document.getElementById('tr-f-sched-end').value, days: [...document.querySelectorAll('.tr-f-day:checked')].map(d => parseInt(d.value)) },
-            external_load: {
-                enabled: cb('tr-f-ext-en'),
-                cpu_enabled: cb('tr-f-cpu-en'), cpu_warn: iv('tr-f-cpu-w'), cpu_recover: iv('tr-f-cpu-r'),
-                net_enabled: cb('tr-f-net-en'), net_warn_pct: iv('tr-f-net-w'), net_recover_pct: iv('tr-f-net-r'),
-                ram_enabled: cb('tr-f-ram-en'), ram_min_free: iv('tr-f-ram-w'), ram_recover_free: iv('tr-f-ram-r'),
-                disk_enabled: cb('tr-f-disk-en'), disk_warn: iv('tr-f-disk-w'), disk_recover: iv('tr-f-disk-r'),
-            },
-            enter_sec: iv('tr-f-enter'), exit_sec: iv('tr-f-exit')
-        }
+function _collectRmCfg() {
+    const gv = id => document.getElementById(id)?.value;
+    const gc = id => Boolean(document.getElementById(id)?.checked);
+    return {
+        layout: gv('rm-layout') || 'standard',
+        speed_unit: gv('rm-speed-unit') || 'mbs',
+        show_speed: gc('rm-show-speed'), show_channel_bar: gc('rm-show-chan'),
+        show_disk: gc('rm-show-disk'), show_qb_status: gc('rm-show-qb'),
+        show_tuner: gc('rm-show-tuner'), show_graph: gc('rm-show-graph'),
+        show_top3: gc('rm-show-top3'), enable_controls: gc('rm-enable-controls'),
+        theme_mode: gv('rm-theme-mode') || 'custom',
+        bg_color: gv('rm-bg-color') || '#1A1A20',
+        text_color: gv('rm-txt-color') || '#FFFFFF',
+        accent_color: gv('rm-acc-color') || '#2ECC71',
+        bg_opacity: parseInt(gv('rm-opacity')) || 0,
+        frosted_glass: gc('rm-frosted'),
+        border_radius: parseInt(gv('rm-radius')) || 0,
+        padding: parseInt(gv('rm-padding')) || 12,
+        font_name: gv('rm-font') || 'Segoe UI',
+        font_size: parseInt(gv('rm-font-size')) || 10,
+        poll_sec: parseInt(gv('rm-poll-sec')) || 2,
+        disk_warn_gb: parseInt(gv('rm-disk-warn')) || 20,
+        server_url: (gv('rm-server-url') || '').trim()
     };
-    const res = await api('/api/tuner/rules', 'POST', payload);
-    if (res.ok) { _tunerRulesList = (await res.json()).rules; cancelTunerRuleEdit(); renderTunerRulesList(); }
 }
 
-async function toggleTunerRuleEnabled(rid, en) {
-    const r = _tunerRulesList.find(x => x.id === rid);
-    if (!r) return;
-    const res = await api('/api/tuner/rules', 'POST', { id: r.id, name: r.name, enabled: en, target_profile_id: r.target_profile_id, config: r.config });
-    if (res.ok) { _tunerRulesList = (await res.json()).rules; renderTunerRulesList(); }
+function syncRmThemeMode() {
+    if (document.getElementById('rm-theme-mode')?.value === 'sync') {
+        const cs = getComputedStyle(document.documentElement);
+        const normHex = v => (/^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim() : null);
+        const bg = normHex(cs.getPropertyValue('--bg-panel')), tx = normHex(cs.getPropertyValue('--text')), ac = normHex(cs.getPropertyValue('--accent'));
+        if (bg) document.getElementById('rm-bg-color').value = bg;
+        if (tx) document.getElementById('rm-txt-color').value = tx;
+        if (ac) document.getElementById('rm-acc-color').value = ac;
+    }
+    onRmCfgChange();
 }
 
-async function moveTunerRule(rid, direction) {
-    const res = await api('/api/tuner/rules', 'POST', { move_id: rid, direction });
-    if (res.ok) { _tunerRulesList = (await res.json()).rules; renderTunerRulesList(); }
+function onRmCfgChange() {
+    const op = document.getElementById('rm-opacity')?.value ?? 88;
+    const opLbl = document.getElementById('rm-opacity-lbl');
+    if (opLbl) opLbl.textContent = `${op}%`;
+    document.getElementById('rm-controls-warn')?.classList.toggle('hidden', !document.getElementById('rm-enable-controls')?.checked);
+    renderRainmeterPreview();
 }
 
-async function deleteTunerRule(rid) {
-    if (!confirm('Удалить это правило?')) return;
-    const res = await api('/api/tuner/rules', 'POST', { delete_id: rid });
-    if (res.ok) { _tunerRulesList = (await res.json()).rules; renderTunerRulesList(); }
-}
-
-function openAppsPickerModal() {
-    document.getElementById('apps-modal-search').value = '';
-    document.getElementById('tuner-apps-modal').style.display = 'flex';
-    renderRuleAppChips();
-    filterAppsCatalog();
-    loadRunningAppsForModal();
-}
-
-function closeAppsPickerModal() { document.getElementById('tuner-apps-modal').style.display = 'none'; }
-
-function filterAppsCatalog() {
-    const q = (document.getElementById('apps-modal-search')?.value || '').trim().toLowerCase();
-    const box = document.getElementById('apps-modal-catalog');
+function renderRainmeterPreview() {
+    const box = document.getElementById('rm-preview-box');
     if (!box) return;
-    box.innerHTML = _appsCatalog.map(grp => {
-        const items = (grp.apps || []).filter(a => !q || a.name.toLowerCase().includes(q) || a.exe.toLowerCase().includes(q));
-        if (!items.length) return '';
-        return `<div><div class="lbl-micro mb-6">${grp.icon} ${escapeHtml(grp.category)}</div><div class="row-wrap" style="gap:4px;">` +
-            items.map(a => {
-                const active = _editingRuleApps.some(x => x.toLowerCase() === a.exe.toLowerCase());
-                return `<button type="button" class="${active ? 'btn btn-xs' : 'btn btn-secondary btn-xs'}" onclick="toggleAppInRule('${escapeHtml(a.exe)}')">${a.icon} ${escapeHtml(a.name)}</button>`;
-            }).join('') + '</div></div>';
-    }).join('');
+    const c = _collectRmCfg();
+    const s = _rmLiveSnap || {
+        qb_status: 'online', up_speed_mbs: 42.5, dl_speed_mbs: 3.1, up_speed_mbps: 356.5, dl_speed_mbps: 26.0,
+        channel_pct: 72, disk_path: 'F:', disk_free_gb: 480.2, disk_used_pct: 64,
+        tuner_mode_name: 'Производительность', tuner_slots: 48, alert_text: 'OK',
+        top1_name: 'Ubuntu 24.04 LTS ISO', top1_mbs: 18.4, top1_mbps: 154.3,
+        top2_name: 'Debian 12 Netinst', top2_mbs: 11.2, top2_mbps: 93.9,
+        top3_name: 'Arch Linux x86_64', top3_mbs: 6.8, top3_mbps: 57.0
+    };
+    const isMbps = c.speed_unit === 'mbps', unit = isMbps ? 'Mbit/s' : 'MiB/s';
+    const upVal = isMbps ? s.up_speed_mbps : s.up_speed_mbs, dlVal = isMbps ? s.dl_speed_mbps : s.dl_speed_mbs;
+    const rgb = typeof hexToRgb === 'function' ? hexToRgb(c.bg_color) : { r: 26, g: 26, b: 32 };
+    const alpha = (c.bg_opacity / 100).toFixed(2);
+    const w = c.layout === 'compact' ? 270 : (c.layout === 'standard' ? 310 : 340);
+
+    box.style.width = `${w}px`;
+    box.style.padding = `${c.padding}px`;
+    box.style.borderRadius = `${c.border_radius}px`;
+    box.style.background = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha})`;
+    box.style.color = c.text_color;
+    box.style.fontFamily = `'${c.font_name}', sans-serif`;
+    box.style.fontSize = `${c.font_size + 2}px`;
+    box.style.backdropFilter = c.frosted_glass ? 'blur(14px) saturate(140%)' : 'none';
+
+    const warnDisk = s.disk_free_gb > 0 && s.disk_free_gb < c.disk_warn_gb;
+    let html = `<div class="row-between" style="margin-bottom:6px;"><b style="color:${c.accent_color};">⚡ tbr PRO</b>` +
+        (c.show_qb_status && c.layout !== 'compact' ? `<span style="font-size:${c.font_size}px; opacity:0.75;">${s.qb_status === 'offline' ? '🔴 offline' : '🟢 ' + escapeHtml(s.alert_text)}</span>` : '') + `</div>`;
+    if (c.show_speed) html += `<div class="row-between" style="margin-bottom:6px;"><b>UP: ${upVal} ${unit}</b><span style="color:#3498db;">DL: ${dlVal} ${unit}</span></div>`;
+    if (c.show_channel_bar && c.layout !== 'compact') html += `<div style="font-size:${c.font_size}px; opacity:0.75;">Канал: ${s.channel_pct}%</div><div style="height:5px; background:rgba(255,255,255,0.15); border-radius:3px; margin:3px 0 6px;"><div style="height:100%; width:${Math.min(100, s.channel_pct)}%; background:${c.accent_color}; border-radius:3px;"></div></div>`;
+    if (c.show_disk) html += `<div style="font-size:${c.font_size}px; color:${warnDisk ? '#e74c3c' : '#e67e22'};">Диск ${escapeHtml(s.disk_path)} свободно ${s.disk_free_gb} GiB</div><div style="height:4px; background:rgba(255,255,255,0.12); border-radius:2px; margin:3px 0 6px;"><div style="height:100%; width:${Math.min(100, s.disk_used_pct)}%; background:${warnDisk ? '#e74c3c' : '#e67e22'}; border-radius:2px;"></div></div>`;
+    if (c.show_tuner && c.layout !== 'compact') html += `<div style="font-size:${c.font_size}px; opacity:0.75; margin-bottom:6px;">Тюнер: ${escapeHtml(s.tuner_mode_name)} (${s.tuner_slots} слотов)</div>`;
+    if (c.show_graph && c.layout === 'radar') html += `<svg viewBox="0 0 260 36" style="width:100%; height:36px; background:rgba(0,0,0,0.28); border-radius:4px; margin-bottom:6px;"><polyline fill="none" stroke="${c.accent_color}" stroke-width="2" points="0,28 35,24 70,18 105,22 140,10 175,14 210,8 260,12"/></svg>`;
+    if (c.show_top3 && c.layout === 'radar') {
+        [1, 2, 3].forEach(i => {
+            const nm = s[`top${i}_name`] || '—', sp = isMbps ? s[`top${i}_mbps`] : s[`top${i}_mbs`];
+            html += `<div style="font-size:${c.font_size}px; opacity:0.78; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i}. ${escapeHtml(nm)} (${sp} ${unit})</div>`;
+        });
+    }
+    if (c.enable_controls) html += `<div class="row-gap" style="margin-top:6px;"><span class="badge badge-pause">⏸️ Пауза</span><span class="badge badge-up">▶️ Пуск</span></div>`;
+    box.innerHTML = html;
 }
 
-async function loadRunningAppsForModal() {
-    const box = document.getElementById('apps-modal-running');
-    if (!box) return;
-    box.innerHTML = '<span class="lbl-xs muted-text">⏳ Читаю процессы ПК...</span>';
-    const sys = document.getElementById('apps-modal-sys')?.checked ? '1' : '0';
-    const res = await api(`/api/tuner/processes?system=${sys}`);
-    if (!res.ok) return;
-    const list = (await res.json()).processes || [];
-    box.innerHTML = list.map(p => {
-        const cnt = p.count > 1 ? ` ×${p.count}` : '';
-        return `<button type="button" class="btn btn-secondary btn-xs" onclick="toggleAppInRule('${escapeHtml(p.exe)}')" title="${escapeHtml(p.exe)}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} (${escapeHtml(p.exe)})${cnt}</button>`;
-    }).join('') || '<span class="lbl-xs muted-text">Процессы не найдены</span>';
-}
-```
-
----
-
-#### `web/static/style.css`
-```css
-:root {
-    --bg-main: #121214; --bg-panel: #1a1a20; --bg-input: #262630; --bg-hover: #22222a;
-    --text: #ffffff; --text-muted: #95a5a6; --accent: #2ecc71; --th-bg: #1e1e26;
-    --danger: #e74c3c; --warning: #f39c12; --info: #3498db; --border: #2a2a34;
-    --app-font: 'Segoe UI', system-ui, sans-serif;
-}
-html, body { width: 100%; max-width: 100vw; overflow-x: hidden; }
-* { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--app-font); }
-body { background: var(--bg-main); color: var(--text); display: flex; flex-direction: column; min-height: 100vh; }
-
-::-webkit-scrollbar { width: 7px; height: 7px; }
-::-webkit-scrollbar-track { background: var(--bg-main); }
-::-webkit-scrollbar-thumb { background: var(--bg-input); border-radius: 4px; border: 1px solid var(--border); }
-::-webkit-scrollbar-thumb:hover { background: var(--accent); }
-
-header { background: var(--bg-panel); padding: 10px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; width: 100%; max-width: 100vw; }
-.logo-svg { width: 32px; height: 32px; filter: drop-shadow(0 0 6px rgba(46, 204, 113, 0.4)); }
-.logo-text { font-size: 1.15rem; font-weight: 800; color: var(--accent); }
-
-.nav-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.tab-btn { background: transparent; border: none; color: var(--text-muted); padding: 7px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; transition: 0.15s; }
-.tab-btn:hover { background: var(--bg-input); color: var(--text); }
-.tab-btn.active { background: var(--accent); color: #000; font-weight: 700; }
-
-.btn { background: var(--accent); color: #000; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; transition: 0.15s; }
-.btn:hover { filter: brightness(1.1); }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-danger { background: var(--danger); color: #fff; }
-.btn-secondary { background: var(--bg-input); color: var(--text); border: 1px solid var(--border); }
-.btn-xs { padding: 4px 8px; font-size: 11px; }
-.center-btn { justify-content: center; padding: 8px; }
-
-#btn-panic-killswitch.holding { animation: panicPulse 0.4s infinite alternate; transform: scale(0.96); }
-@keyframes panicPulse { from { box-shadow: 0 0 0 0 rgba(231,76,60,0.6); } to { box-shadow: 0 0 12px 4px rgba(231,76,60,0.9); } }
-
-main { flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 100vw; overflow-x: hidden; }
-.tab-content { display: none; height: 100%; padding: 14px; overflow-y: auto; width: 100%; max-width: 100%; }
-.tab-content.active { display: flex; gap: 14px; }
-.col-center { flex-direction: column; max-width: 850px; margin: 0 auto; width: 100%; }
-.col-wide { flex-direction: column; max-width: 1400px; margin: 0 auto; width: 100%; gap: 12px; }
-
-.app-footer { background: var(--bg-panel); border-top: 1px solid var(--border); padding: 8px 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; width: 100%; }
-.version-pill { color: var(--accent); font-weight: 700; text-decoration: none; padding: 3px 9px; background: var(--bg-input); border-radius: 6px; border: 1px solid var(--border); }
-.version-pill:hover { filter: brightness(1.15); }
-.tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; width: 100%; max-width: 100%; }
-
-.heatmap-scroll { overflow-x: auto; padding-bottom: 6px; max-width: 100%; }
-.heatmap-grid { display: grid; grid-template-rows: repeat(7, 12px); grid-auto-flow: column; grid-auto-columns: 12px; gap: 3px; width: max-content; }
-.hm-cell { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
-.hm-empty { background: transparent; }
-.hm-l0 { background: var(--bg-input); border: 1px solid var(--border); }
-.hm-l1 { background: rgba(46, 204, 113, 0.28); }
-.hm-l2 { background: rgba(46, 204, 113, 0.52); }
-.hm-l3 { background: rgba(46, 204, 113, 0.78); }
-.hm-l4 { background: #2ecc71; }
-
-.diff-row-exact td { background: rgba(46, 204, 113, 0.08); }
-.diff-row-changed td { background: rgba(243, 156, 18, 0.12); }
-.diff-row-removed td { background: rgba(231, 76, 60, 0.12); }
-.diff-row-added td { background: rgba(52, 152, 219, 0.12); }
-
-.torrent-left { flex: 3.5; display: flex; flex-direction: column; background: var(--bg-panel); border-radius: 8px; border: 1px solid var(--border); overflow: hidden; min-width: 0; }
-.torrent-right { flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 12px; }
-.table-toolbar { padding: 8px 12px; display: flex; gap: 8px; border-bottom: 1px solid var(--border); align-items: center; flex-wrap: wrap; }
-.search-input { flex: 1; min-width: 140px; background: var(--bg-input); border: 1px solid var(--border); color: var(--text); padding: 7px 10px; border-radius: 6px; outline: none; font-size: 13px; }
-.table-container { flex: 1; overflow: auto; min-height: 250px; max-width: 100%; }
-
-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
-th { background: var(--th-bg); color: var(--text-muted); padding: 9px 10px; position: sticky; top: 0; border-bottom: 2px solid var(--border); cursor: pointer; user-select: none; white-space: nowrap; font-size: 11.5px; }
-th:hover { color: var(--accent); }
-td { padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-tr:hover td { background: var(--bg-hover); }
-tr.selected td { background: rgba(46, 204, 113, 0.15) !important; border-left: 3px solid var(--accent); }
-
-.badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.badge-up { background: rgba(46, 204, 113, 0.15); color: #2ecc71; border: 1px solid rgba(46, 204, 113, 0.3); }
-.badge-dl { background: rgba(52, 152, 219, 0.15); color: #3498db; border: 1px solid rgba(52, 152, 219, 0.3); }
-.badge-pause { background: rgba(149, 165, 166, 0.15); color: #95a5a6; border: 1px solid rgba(149, 165, 166, 0.3); }
-.badge-stall { background: rgba(243, 156, 18, 0.15); color: #f39c12; border: 1px solid rgba(243, 156, 18, 0.3); }
-.badge-stop { background: rgba(231, 76, 60, 0.15); color: #e74c3c; border: 1px solid rgba(231, 76, 60, 0.3); }
-.badge-force { background: rgba(230, 126, 34, 0.15); color: #e67e22; border: 1px solid rgba(230, 126, 34, 0.3); }
-.badge-err { background: rgba(231, 76, 60, 0.25); color: #ff5252; border: 1px solid #ff5252; }
-
-.card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; width: 100%; max-width: 100%; }
-.card-title { font-size: 12px; font-weight: 800; margin-bottom: 8px; color: var(--accent); letter-spacing: 0.5px; }
-.danger-border { border-color: rgba(231, 76, 60, 0.4); }
-.form-group { margin-bottom: 8px; }
-.form-group label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; font-weight: 600; }
-.form-control { width: 100%; background: var(--bg-input); border: 1px solid var(--border); color: var(--text); padding: 7px 10px; border-radius: 6px; outline: none; font-size: 13px; }
-
-/* === АВТО-ТЮНЕР СТИЛИ === */
-.tuner-columns-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; width: 100%; }
-.tuner-box { background: var(--bg-input); padding: 12px; border-radius: 6px; border: 1px solid var(--border); display: flex; flex-direction: column; }
-.tuner-telemetry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
-.tuner-stat-card { background: var(--bg-input); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); }
-.tuner-section-title { font-size: 10.5px; font-weight: 800; color: var(--text-muted); letter-spacing: 0.5px; margin: 6px 0 4px; }
-.tuner-block-divider { border-top: 1px dashed var(--border); padding-top: 8px; }
-.tuner-fields-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
-.tuner-field { display: flex; flex-direction: column; gap: 2px; flex: 1 1 72px; min-width: 70px; }
-.tuner-num-input { padding: 5px 6px !important; font-size: 12px !important; text-align: center; }
-.lbl-micro { font-size: 9.5px; color: var(--text-muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.no-wrap { white-space: nowrap !important; }
-.align-end { align-items: flex-end !important; }
-.tuner-help { display: inline-flex; justify-content: center; align-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-panel); border: 1px solid var(--border); color: var(--info); font-size: 9px; font-weight: 800; cursor: pointer; margin-left: 2px; }
-.tuner-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--bg-panel); border: 1px solid var(--accent); color: var(--text); padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; }
-.tuner-rule-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: rgba(0,0,0,0.18); padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border); }
-.tuner-rule-cond { background: rgba(0,0,0,0.14); padding: 8px; border-radius: 6px; border: 1px solid var(--border); }
-
-.tuner-guards-list { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border); padding-top: 8px; }
-.tuner-guard-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; background: rgba(0,0,0,0.15); padding: 6px 8px; border-radius: 6px; transition: opacity 0.2s; }
-.tuner-guard-label { width: 128px; padding-bottom: 6px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; }
-.tuner-row-disabled { opacity: 0.38 !important; }
-.tuner-row-disabled input:not([type=checkbox]), .tuner-row-disabled select { pointer-events: none; background: rgba(0,0,0,0.2) !important; color: var(--text-muted) !important; }
-.tuner-details { border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 6px; }
-.tuner-details summary { font-size: 11.5px; font-weight: 700; color: var(--info); cursor: pointer; user-select: none; padding: 4px 0; }
-.tuner-details-body { padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
-
-.terminal { background: #0c0c0f; color: #2ecc71; font-family: 'Consolas', monospace; font-size: 12px; padding: 12px; border-radius: 6px; height: 170px; overflow-y: auto; white-space: pre-wrap; line-height: 1.45; border: 1px solid var(--border); }
-.scroll-box { max-height: 220px; overflow-y: auto; }
-.flex-scroll { flex: 1; overflow: auto; }
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; justify-content: center; align-items: center; z-index: 999; padding: 14px; }
-.modal { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; width: 100%; max-width: 480px; padding: 18px; }
-.autostart-box { background: var(--bg-input); padding: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.login-body { justify-content: center; align-items: center; padding: 16px; }
-.login-card { width: 100%; max-width: 380px; padding: 24px; text-align: center; }
-.login-title { font-size: 1.5rem; font-weight: 800; color: var(--accent); margin-bottom: 8px; }
-.alert-err { background: rgba(231, 76, 60, 0.2); border: 1px solid var(--danger); color: #ff6b6b; padding: 8px; border-radius: 6px; font-size: 12px; margin-bottom: 12px; }
-
-.row-gap { display: flex; gap: 8px; align-items: center; }
-.row-wrap { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.row-between { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-.row-end { display: flex; justify-content: flex-end; gap: 8px; }
-.col-gap { display: flex; flex-direction: column; gap: 8px; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.grid-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
-.grid-calc { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
-.w-full { width: 100%; } .grow-1 { flex: 1; min-width: 140px; }
-.mb-6 { margin-bottom: 6px; } .mb-8 { margin-bottom: 8px; } .mb-10 { margin-bottom: 10px; } .mb-12 { margin-bottom: 12px; }
-.mt-10 { margin-top: 10px; } .mt-12 { margin-top: 12px; }
-.hidden { display: none !important; } .pointer { cursor: pointer; }
-.center-msg { text-align: center; padding: 20px; color: var(--text-muted); }
-.muted-text { font-size: 12px; color: var(--text-muted); }
-.lbl-sm { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 3px; font-weight: 600; }
-.lbl-xs { font-size: 11px; font-weight: 600; }
-.val-lg { font-size: 18px; font-weight: 800; } .val-md { font-size: 15px; font-weight: 800; } .val-sm { font-size: 13px; font-weight: 700; margin-top: 3px; }
-.accent-txt { color: var(--accent); } .purple-txt { color: #9b59b6; } .orange-txt { color: #e67e22; } .blue-txt { color: #3498db; }
-.col-resizer { position: absolute; right: 0; top: 0; width: 6px; height: 100%; cursor: col-resize; user-select: none; }
-
-@media (max-width: 900px) {
-    .tab-content.active { flex-direction: column; overflow-y: auto; }
-    .torrent-right { min-width: 100%; }
-    body { height: auto; overflow-y: auto; }
-    main { overflow: visible; }
+async function saveRainmeterCfg() {
+    const res = await api('/api/rainmeter/config', 'POST', _collectRmCfg());
+    if (res.ok) alert('✅ Настройки конструктора Rainmeter сохранены');
 }
 
-@media (max-width: 768px) {
-    header { padding: 8px 10px; }
-    header .row-gap { width: 100%; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
-    .nav-tabs { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
-    .nav-tabs .tab-btn { flex: 0 0 auto; white-space: nowrap; }
-    .tools-grid, .grid-2, .tuner-columns-grid { grid-template-columns: 1fr; }
-    .tab-content { padding: 8px; }
-    .tuner-guard-row { flex-direction: column; align-items: stretch; gap: 4px; }
-    .tuner-guard-label { width: 100%; }
-    .tuner-fields-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .tuner-fields-row.align-end { grid-template-columns: 1fr; }
-    body.mobile-cards-on .grid-cards, body.mobile-cards-on #analytics-charts-grid { grid-template-columns: 1fr !important; }
-    body.mobile-cards-on .btn, body.mobile-cards-on .tab-btn { padding: 8px 10px; font-size: 12px; }
-    body.mobile-cards-on #summary-table thead { display: none; }
-    body.mobile-cards-on #summary-table, body.mobile-cards-on #summary-table tbody { display: block; width: 100%; }
-    body.mobile-cards-on #summary-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; padding: 8px 10px; }
-    body.mobile-cards-on #summary-table tr.selected { border-color: var(--accent); }
-    body.mobile-cards-on #summary-table td { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; border-bottom: none; white-space: normal; min-width: 0; }
-    body.mobile-cards-on #summary-table td::before { content: attr(data-label); color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; }
-    body.mobile-cards-on #summary-table td[data-col="name"] { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 2px; }
-    body.mobile-cards-on #summary-table td[data-col="name"]::before { display: none; }
-    body.mobile-cards-on #summary-table td[data-col="name"] strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-    body.mobile-cards-on #summary-table td[data-col="ratio"] { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; background: rgba(46, 204, 113, 0.08); padding: 4px 8px; border-radius: 5px; }
+async function prepareRainmeterParts() {
+    const box = document.getElementById('rm-env-status-box');
+    if (box) box.innerHTML = '⏳ Проверка Rainmeter, шрифтов и загрузка недостающих компонентов...';
+    const res = await api('/api/rainmeter/prepare', 'POST');
+    const d = await res.json();
+    if (d.env) _applyRmEnvStatus(d.env);
+    if (d.downloaded?.path) {
+        _rmLastInstallerPath = d.downloaded.path;
+        document.getElementById('rm-btn-launch-inst')?.classList.remove('hidden');
+    }
+    if (!res.ok || !d.success) return alert(d.error || 'Ошибка подготовки Rainmeter');
+    alert('✅ Проверка завершена:\n' + (d.actions || []).join('\n'));
+}
+
+async function launchRainmeterExe() {
+    if (!_rmLastInstallerPath) return;
+    const res = await api('/api/rainmeter/launch_installer', 'POST', { path: _rmLastInstallerPath });
+    const d = await res.json();
+    alert(d.message || d.error);
+}
+
+async function installRainmeterLocal() {
+    const res = await api('/api/rainmeter/install', 'POST', _collectRmCfg());
+    const d = await res.json();
+    if (d.env) _applyRmEnvStatus(d.env);
+    alert(d.message || d.error);
+}
+
+async function downloadRmskinPkg() {
+    await api('/api/rainmeter/config', 'POST', _collectRmCfg());
+    window.location.href = '/api/rainmeter/download_rmskin';
 }
 ```
 
@@ -1216,6 +728,7 @@ tr.selected td { background: rgba(46, 204, 113, 0.15) !important; border-left: 3
 <script src="/static/social_ui.js?v={{ v }}"></script>
 <script src="/static/safety_ui.js?v={{ v }}"></script>
 <script src="/static/hygiene_ui.js?v={{ v }}"></script>
+<script src="/static/rainmeter_ui.js?v={{ v }}"></script>
 <script src="/static/phase3_ui.js?v={{ v }}"></script>
 <script src="/static/phase4_ui.js?v={{ v }}"></script>
 <script src="/static/hardcore_ui.js?v={{ v }}"></script>
@@ -1225,5 +738,196 @@ tr.selected td { background: rgba(46, 204, 113, 0.15) !important; border-left: 3
 
 ---
 
-Закидывай в `patch.md`, прогоняй `python apply_patch.py`, проверяй `python v` и жми `Ctrl+F5` в браузере!
-Теперь у тебя конструктор с 5 встроенными пресетами (+ свои любые), приоритетной лесенкой правил, частотой опроса ПК от 2 секунд, чипами с каталогом игр и 100% человечным UI без жаргона. Если что-то захочется подкрутить по месту — скидывай скрин или отзыв!
+#### `web/static/common.js`
+```javascript
+// web/static/common.js
+const VALID_TABS = ['torrents', 'merger', 'summary', 'analytics', 'automation', 'tools'];
+const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+async function api(url, method = 'GET', body = null) {
+    const opts = { method, headers: {} };
+    if (method === 'POST') {
+        opts.headers['X-CSRF-Token'] = CSRF_TOKEN;
+        if (body !== null) {
+            opts.headers['Content-Type'] = 'application/json';
+            opts.body = JSON.stringify(body);
+        }
+    }
+    const res = await fetch(url, opts);
+    if (res.status === 401) {
+        window.location.href = '/login';
+        throw new Error('Auth required');
+    }
+    return res;
+}
+
+function formatBytesJS(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+    let val = parseFloat(bytes);
+    let u = 0;
+    while (val >= 1024 && u < units.length - 1) { val /= 1024; u++; }
+    return `${val.toFixed(2)} ${units[u]}`;
+}
+
+function parseDateToTs(str) {
+    if (!str || typeof str !== 'string' || str.includes('неизвестна')) return 0;
+    const parts = str.trim().split(' ');
+    if (parts.length < 2) return 0;
+    const dmy = parts[0].split('.');
+    const hm = parts[1].split(':');
+    if (dmy.length !== 3 || hm.length !== 2) return 0;
+    return new Date(parseInt(dmy[2]), parseInt(dmy[1]) - 1, parseInt(dmy[0]), parseInt(hm[0]), parseInt(hm[1])).getTime();
+}
+
+function switchTab(name, updateHash = true) {
+    if (!VALID_TABS.includes(name)) name = 'torrents';
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-' + name));
+    if (updateHash && window.location.hash !== '#' + name) window.location.hash = name;
+
+    if (name === 'torrents') loadTorrents();
+    if (name === 'merger') loadMergerLists();
+    if (name === 'summary') loadSummary();
+    if (name === 'analytics') {
+        loadAnalyticsTab();
+        if (typeof loadDeepAnalyticsWidgets === 'function') loadDeepAnalyticsWidgets();
+    }
+    if (name === 'automation') {
+        loadAutomation();
+        if (typeof loadAutoExtrasTab === 'function') loadAutoExtrasTab();
+    }
+    if (name === 'tools') {
+        if (typeof loadRainmeterTab === 'function') loadRainmeterTab();
+        if (typeof loadToolsTab === 'function') loadToolsTab();
+        if (typeof loadSafetyToolsTab === 'function') loadSafetyToolsTab();
+        if (typeof loadNetOpsTab === 'function') loadNetOpsTab();
+    }
+}
+
+function refreshActiveTab() {
+    const active = document.querySelector('.tab-btn.active')?.dataset.tab || 'torrents';
+    if (active === 'torrents') loadTorrents(true);
+    else if (active === 'summary') loadSummary(true);
+    else if (active === 'analytics') {
+        loadAnalyticsTab();
+        if (typeof loadDeepAnalyticsWidgets === 'function') loadDeepAnalyticsWidgets();
+    } else if (active === 'automation') {
+        loadAutomation();
+        if (typeof loadAutoExtrasTab === 'function') loadAutoExtrasTab();
+    } else if (active === 'merger') loadTorrents(true);
+    else if (active === 'tools') {
+        if (typeof loadRainmeterTab === 'function') loadRainmeterTab();
+        if (typeof loadToolsTab === 'function') loadToolsTab();
+        if (typeof loadSafetyToolsTab === 'function') loadSafetyToolsTab();
+        if (typeof loadNetOpsTab === 'function') loadNetOpsTab();
+    }
+    checkQbStatus();
+}
+
+function syncTabWithHash() {
+    const rawHash = (window.location.hash || '').replace('#', '').trim();
+    switchTab(VALID_TABS.includes(rawHash) ? rawHash : 'torrents', false);
+}
+window.addEventListener('hashchange', syncTabWithHash);
+
+document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (typeof openCommandPalette === 'function') openCommandPalette();
+    }
+});
+
+document.addEventListener('DOMContentLoaded', async () => {
+    applyI18n();
+    await loadMeAndApplyRole();
+    syncTabWithHash();
+    if (typeof initSystemStatusAndUpdates === 'function') initSystemStatusAndUpdates();
+    if (typeof initTimersUi === 'function') initTimersUi();
+    setInterval(checkQbStatus, 5000);
+});
+```
+
+---
+
+#### `v`
+```python
+# VREIFY_PROJECT.PY
+import os
+import sys
+
+REQUIRED_FILES = [
+    "VERSION",
+    "core/version.py", "core/ui_defaults.py", "core/app_state_db.py", "core/updater.py",
+    "core/keep_awake.py", "core/reliability.py", "core/disaster_recovery.py",
+    "core/torrent_diff.py", "core/orphan_scanner.py", "core/private_vault.py",
+    "core/smart_timers.py", "core/dnd_digest.py", "core/smart_tagging.py",
+    "core/torrent_targets.py", "core/tracker_inspector.py", "core/health_score.py",
+    "core/analytics_insights.py", "core/records_service.py", "core/achievements.py",
+    "core/disk_monitor.py", "core/sessions.py", "core/soft_trash.py",
+    "core/config_vault.py", "core/env_doctor.py", "core/profiles_auth.py",
+    "core/qb_actions.py", "core/automation_eval.py", "core/history_queries.py",
+    "core/tuner_presets.py", "core/tuner_db.py", "core/tuner_telemetry.py",
+    "core/tuner_switcher.py", "core/tuner_engine.py",
+    "core/desktop_snapshot.py", "core/rainmeter_env.py", "core/rainmeter_gen.py",
+    "core/hygiene_trackers.py", "core/hygiene_disk.py", "core/torrent_archiver.py",
+    "core/tracker_replacer.py", "core/batch_relocate.py", "core/path_remapper.py",
+    "core/network_tools.py", "core/webhooks_bundler.py", "core/undo_presets.py",
+    "core/preflight_inbox.py", "core/autopilot_extras.py", "core/saved_views.py",
+    "core/deep_analytics.py", "core/swarm_analytics.py", "core/wrapped_service.py",
+    "core/lineage_notes_events.py", "core/file_fts_index.py",
+    "core/hdd_smart_queue.py", "core/rss_dedup.py", "core/mediainfo_lite.py",
+    "web/errors.py",
+    "web/routes/system_bp.py", "web/routes/tools_bp.py", "web/routes/timers_bp.py",
+    "web/routes/insights_bp.py", "web/routes/social_bp.py", "web/routes/safety_bp.py",
+    "web/routes/hygiene_bp.py", "web/routes/batch_bp.py", "web/routes/net_ops_bp.py",
+    "web/routes/inbox_ops_bp.py", "web/routes/deep_analytics_bp.py",
+    "web/routes/ux_bp.py", "web/routes/hardcore_bp.py", "web/routes/merger_bp.py",
+    "web/routes/tuner_bp.py", "web/routes/rainmeter_bp.py",
+    "web/templates/error.html", "web/templates/kiosk.html",
+    "web/templates/partials/tab_tools.html", "web/templates/partials/tab_hygiene_cards.html",
+    "web/templates/partials/tab_net_ops.html", "web/templates/partials/tab_auto_extras.html",
+    "web/templates/partials/tab_analytics_deep.html", "web/templates/partials/modal_system.html",
+    "web/templates/partials/tab_tuner.html", "web/templates/partials/tab_rainmeter.html",
+    "web/static/system_tools.js", "web/static/merger_tools.js", "web/static/timers_ui.js",
+    "web/static/palette_targets.js", "web/static/analytics_insights.js", "web/static/social_ui.js",
+    "web/static/smart_calc.js", "web/static/safety_ui.js", "web/static/hygiene_ui.js",
+    "web/static/phase3_ui.js", "web/static/phase4_ui.js", "web/static/hardcore_ui.js",
+    "web/static/torrents_merger.js", "web/static/analytics_charts_render.js",
+    "web/static/tuner_ui.js", "web/static/tuner_rules_ui.js", "web/static/rainmeter_ui.js",
+]
+
+missing = [f for f in REQUIRED_FILES if not os.path.isfile(f)]
+if missing:
+    print("❌ НЕ ХВАТАЕТ ФАЙЛОВ:")
+    for f in missing:
+        print("  -", f)
+    sys.exit(1)
+
+print(f"✅ Все {len(REQUIRED_FILES)} файлов на месте!")
+try:
+    import web.app  # noqa: F401
+    import main     # noqa: F401
+    print("✅ Тестовый импорт web.app и main прошёл успешно! Можно собирать .exe через build.bat.")
+except Exception as e:
+    print(f"❌ Ошибка импорта: {e}")
+    sys.exit(1)
+```
+
+---
+
+Кидай в `patch.md`, прогоняй `python apply_patch.py`, проверяй `python v` и жми `Ctrl+F5` в браузере → вкладка **🛠️ Инструменты**!
+
+Что у нас теперь работает:
+1. В конструкторе сразу видишь статус Rainmeter, можешь в 1 клик скачать установщик с GitHub (если не стоит), сразу покрутить цвета, прозрачность, Frosted Glass, макеты, шрифт — и тут же воткнуть в Rainmeter или скачать `.rmskin` с правильным 16-байтным бинарным футером.
+2. В `tbr PRO` версия теперь живёт в `VERSION` и автоматически подхватывает тег/имя релиза при сборке на GitHub Actions.

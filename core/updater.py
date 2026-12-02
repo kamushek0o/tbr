@@ -9,7 +9,7 @@ import tempfile
 import threading
 import subprocess
 import urllib.request
-from core.version import APP_VERSION, GITHUB_API_LATEST, GITHUB_RELEASES_URL, is_newer_version
+from core.version import get_app_version, GITHUB_API_LATEST, GITHUB_RELEASES_URL, is_newer_version
 from core.app_state_db import app_state_db
 from utils.helpers import write_log, write_error_log
 
@@ -29,10 +29,11 @@ def is_frozen_windows():
 
 
 def _http_get_bytes(url, timeout=15):
+    cur_ver = get_app_version()
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": f"tbr-pro/{APP_VERSION}",
+            "User-Agent": f"tbr-pro/{cur_ver}",
             "Accept": "application/vnd.github+json",
         },
     )
@@ -42,14 +43,16 @@ def _http_get_bytes(url, timeout=15):
 
 def check_for_updates(force=False):
     now = time.time()
+    cur_ver = get_app_version()
     with _LOCK:
         if not force and _CACHE["data"] and (now - _CACHE["ts"]) < CACHE_TTL_SEC:
             return dict(_CACHE["data"])
 
     result = {
         "success": True,
-        "current_version": APP_VERSION,
-        "latest_version": APP_VERSION,
+        "current_version": cur_ver,
+        "latest_version": cur_ver,
+        "raw_latest_tag": cur_ver,
         "update_available": False,
         "can_auto_update": is_frozen_windows(),
         "release_name": "",
@@ -64,8 +67,8 @@ def check_for_updates(force=False):
     try:
         raw = _http_get_bytes(GITHUB_API_LATEST, timeout=10)
         rel = json.loads(raw.decode("utf-8"))
-        tag = str(rel.get("tag_name") or "").strip()
-        latest_ver = tag.lstrip("vV") or APP_VERSION
+        tag = str(rel.get("tag_name") or rel.get("name") or "").strip()
+        latest_ver = tag.lstrip("vV") or cur_ver
         assets = rel.get("assets") or []
 
         exe_asset = None
@@ -93,7 +96,8 @@ def check_for_updates(force=False):
 
         result.update({
             "latest_version": latest_ver,
-            "update_available": is_newer_version(latest_ver, APP_VERSION),
+            "raw_latest_tag": tag or latest_ver,
+            "update_available": is_newer_version(tag or latest_ver, cur_ver),
             "release_name": str(rel.get("name") or tag or latest_ver),
             "changelog": str(rel.get("body") or ""),
             "html_url": str(rel.get("html_url") or GITHUB_RELEASES_URL),
@@ -159,7 +163,7 @@ def download_and_apply_update(actor="admin"):
     new_exe = os.path.join(exe_dir, "tbr_new.exe")
 
     try:
-        req = urllib.request.Request(info["exe_url"], headers={"User-Agent": f"tbr-pro/{APP_VERSION}"})
+        req = urllib.request.Request(info["exe_url"], headers={"User-Agent": f"tbr-pro/{get_app_version()}"})
         hasher = hashlib.sha256()
         with urllib.request.urlopen(req, timeout=60) as resp, open(new_exe, "wb") as out:
             while True:

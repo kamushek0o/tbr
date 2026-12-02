@@ -1,4 +1,5 @@
 # core/automation_eval.py
+import json
 from utils.helpers import format_file_size
 from core.summary_tracker import summary_tracker
 
@@ -15,7 +16,49 @@ def format_duration_ru(seconds):
     return f"{sec // 60} мин"
 
 
-def evaluate_rule_match(engine, r, t_hash, info, now_ts, ignore_history=False):
+def parse_reset_rule_ids(raw_val, self_rule_id=None, valid_ids=None):
+    if isinstance(raw_val, str):
+        try:
+            raw_list = json.loads(raw_val or '[]')
+        except Exception:
+            raw_list = []
+    elif isinstance(raw_val, list):
+        raw_list = raw_val
+    else:
+        raw_list = []
+
+    out = []
+    seen = set()
+    for x in raw_list:
+        try:
+            rid = int(x)
+        except (ValueError, TypeError):
+            continue
+        if rid <= 0 or (self_rule_id is not None and rid == int(self_rule_id)):
+            continue
+        if valid_ids is not None and rid not in valid_ids:
+            continue
+        if rid not in seen:
+            seen.add(rid)
+            out.append(rid)
+    return out
+
+
+def cleanup_deleted_rule_refs(conn, deleted_rule_id):
+    del_id = int(deleted_rule_id)
+    rows = conn.execute("SELECT id, reset_notified_rule_ids FROM rules").fetchall()
+    for r in rows:
+        cur_ids = parse_reset_rule_ids(r['reset_notified_rule_ids'], self_rule_id=r['id'])
+        if del_id in cur_ids:
+            new_ids = [x for x in cur_ids if x != del_id]
+            conn.execute(
+                "UPDATE rules SET reset_notified_rule_ids = ? WHERE id = ?",
+                (json.dumps(new_ids), r['id'])
+            )
+
+
+def evaluate_rule_condition(r, t_hash, info, now_ts):
+    """Чистая оценка условий правила без проверки флагов истории уведомлений."""
     t_mode = r.get('time_mode') if r.get('time_mode') in VALID_TIME_MODES else 'seeding_time'
     min_r = float(r.get('min_ratio', 0) or 0)
     min_d = float(r.get('min_seed_days', 0) or 0)
@@ -42,9 +85,6 @@ def evaluate_rule_match(engine, r, t_hash, info, now_ts, ignore_history=False):
         if (s_op == '>=' and v_avg < s_bytes) or (s_op == '<' and v_avg >= s_bytes):
             return None
 
-    if not ignore_history and engine._is_triggered(r['id'], t_hash):
-        return None
-
     cur_tags = {tg.strip().lower() for tg in str(info.get('tags', '') or '').split(',') if tg.strip()}
     add_tag = str(r.get('action_tag', '') or '').strip()
     rem_tag = str(r.get('action_remove_tag', '') or '').strip()
@@ -64,5 +104,20 @@ def evaluate_rule_match(engine, r, t_hash, info, now_ts, ignore_history=False):
         'v_avg': v_avg, 'want_pause': want_pause,
         'add_tag': add_tag if (add_tag and add_tag.lower() not in cur_tags) else '',
         'rem_tag': rem_tag if (rem_tag and rem_tag.lower() in cur_tags) else '',
-        'planned': planned, 'already_triggered': engine._is_triggered(r['id'], t_hash)
+        'planned': planned
     }
+
+
+def evaluate_rule_match(engine, r, t_hash, info, now_ts, ignore_history=False, rule_names_map=None):
+    res = evaluate_rule_condition(r, t_hash, info, now_ts)
+    if not res:
+        return None
+    st = engine._get_event_state(r['id'], t_hash)
+    already_notified = bool(st and st.get('already_notified'))
+    if not ignore_history and already_notified:
+        return None
+    reset_ids = parse_reset_rule_ids(r.get('reset_notified_rule_ids'), self_rule_id=r['id'])
+    names_map = rule_names_map or {}
+    res['already_triggered'] = already_notified
+    res['will_reset_rules'] = [names_map.get(rid, f"#{rid}") for rid in reset_ids if rid in names_map or not names_map]
+    return res

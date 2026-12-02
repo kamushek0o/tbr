@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - '*'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +17,20 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
+
+      - name: Inject GitHub Release/Tag Version
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.release.tag_name }}"
+          if (-not $ver) { $ver = "${{ github.event.release.name }}" }
+          if (-not $ver -and "${{ github.ref }}" -like "refs/tags/*") { $ver = "${{ github.ref_name }}" }
+          if ($ver) {
+            $ver = $ver.Trim()
+            Set-Content -Path VERSION -Value $ver -Encoding UTF8 -NoNewline
+            Write-Host "Injected VERSION=$ver"
+          } else {
+            Write-Host "Using repo VERSION=$(Get-Content VERSION -Raw)"
+          }
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -28,7 +44,7 @@ jobs:
 
       - name: Build EXE with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name tbr --hidden-import waitress --add-data "web/templates;web/templates" --add-data "web/static;web/static" main.py
+          pyinstaller --noconfirm --onefile --windowed --name tbr --hidden-import waitress --add-data "VERSION;." --add-data "web/templates;web/templates" --add-data "web/static;web/static" main.py
 
       - name: Generate SHA-256 Checksum
         shell: pwsh
@@ -37,7 +53,7 @@ jobs:
           "$hash  tbr.exe" | Out-File -Encoding ascii -NoNewline dist/tbr.exe.sha256
 
       - name: Upload EXE and SHA256 to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: |

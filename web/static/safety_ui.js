@@ -207,14 +207,19 @@ async function runAutopilotDryRun(ruleId = null) {
         tbody.innerHTML = '<tr><td colspan="4" class="center-msg">Ни одна раздача сейчас не попадает под условия</td></tr>';
         return;
     }
-    tbody.innerHTML = d.matches.map(m => `
-        <tr>
-            <td style="white-space:normal;"><b>${escapeHtml(m.name)}</b><div class="lbl-xs muted-text">${escapeHtml(m.rule_name)}${m.already_triggered ? ' (уже срабатывало)' : ''}</div></td>
-            <td>${m.ratio.toFixed(2)}x</td>
-            <td>${escapeHtml(m.uploaded_fmt)}</td>
-            <td>${escapeHtml((m.planned || []).join(', ') || 'Уведомление')}</td>
-        </tr>
-    `).join('');
+    tbody.innerHTML = d.matches.map(m => {
+        const resetsHtml = (m.will_reset_rules && m.will_reset_rules.length)
+            ? `<div class="lbl-xs blue-txt">🔄 Сбросит уведомления для: ${escapeHtml(m.will_reset_rules.join(', '))}</div>`
+            : '';
+        return `
+            <tr>
+                <td style="white-space:normal;"><b>${escapeHtml(m.name)}</b><div class="lbl-xs muted-text">${escapeHtml(m.rule_name)}${m.already_triggered ? ' (замок уведомлений активен)' : ''}</div>${resetsHtml}</td>
+                <td>${m.ratio.toFixed(2)}x</td>
+                <td>${escapeHtml(m.uploaded_fmt)}</td>
+                <td>${escapeHtml((m.planned || []).join(', ') || 'Уведомление')}</td>
+            </tr>
+        `;
+    }).join('');
 }
 
 async function checkOnboardingWizard() {

@@ -3,12 +3,13 @@ from flask import Blueprint, request, jsonify
 
 from utils.config import cfg
 from core.automation import automation_engine, VALID_TIME_MODES, VALID_SPEED_OPS
+from core.automation_eval import parse_reset_rule_ids
 from core.app_state_db import app_state_db
 
 automation_bp = Blueprint('automation_bp', __name__)
 
 
-def _parse_rule_payload(data):
+def _parse_rule_payload(data, self_rule_id=None):
     name = str(data.get('name', '')).strip()[:64] or 'Правило'
     time_mode = str(data.get('time_mode', 'seeding_time')).strip()
     if time_mode not in VALID_TIME_MODES:
@@ -23,12 +24,16 @@ def _parse_rule_payload(data):
             speed_op = ''
         speed_bytes = max(0.0, float(data.get('speed_bytes') or 0))
         speed_win = max(1, min(10080, int(data.get('speed_window_min') or 60)))
+        raw_cd = data.get('min_notify_cooldown_sec')
+        min_cd = max(0, min(86400, int(raw_cd if raw_cd is not None and raw_cd != '' else 300)))
     except (ValueError, TypeError):
         return None, 'Некорректные числовые параметры правила'
 
     use_speed = (speed_op in ('>=', '<') and speed_bytes > 0)
     if min_ratio <= 0 and min_days <= 0 and min_up_bytes <= 0 and not use_speed:
         return None, 'Укажите хотя бы одно условие (Ratio, Время, Отдано или Среднюю скорость)'
+
+    reset_ids = parse_reset_rule_ids(data.get('reset_notified_rule_ids'), self_rule_id=self_rule_id)
 
     return {
         'name': name, 'time_mode': time_mode, 'min_ratio': min_ratio,
@@ -37,7 +42,10 @@ def _parse_rule_payload(data):
         'speed_window_min': speed_win, 'action_pause': bool(data.get('action_pause', False)),
         'action_tag': str(data.get('action_tag', '')).strip()[:32],
         'action_remove_tag': str(data.get('action_remove_tag', '')).strip()[:32],
-        'notify': bool(data.get('notify', True))
+        'notify': bool(data.get('notify', True)),
+        'reset_notified_rule_ids': reset_ids,
+        'auto_reset_on_exit': bool(data.get('auto_reset_on_exit', True)),
+        'min_notify_cooldown_sec': min_cd
     }, None
 
 
@@ -117,7 +125,7 @@ def api_automation_dry_run():
 @automation_bp.route('/api/automation/rules', methods=['POST'])
 def api_automation_add_rule():
     data = request.get_json(silent=True) or {}
-    parsed, err = _parse_rule_payload(data)
+    parsed, err = _parse_rule_payload(data, self_rule_id=None)
     if err:
         return jsonify({'success': False, 'error': err}), 400
     rid = automation_engine.add_rule(**parsed)
@@ -134,7 +142,7 @@ def api_automation_update_rule():
         rid_int = int(rid)
     except (ValueError, TypeError):
         return jsonify({'success': False, 'error': 'Некорректный ID правила'}), 400
-    parsed, err = _parse_rule_payload(data)
+    parsed, err = _parse_rule_payload(data, self_rule_id=rid_int)
     if err:
         return jsonify({'success': False, 'error': err}), 400
     ok = automation_engine.update_rule(rid_int, **parsed)

@@ -14,6 +14,7 @@ from core.tuner_db import (
 )
 from core.tuner_telemetry import telemetry_collector
 from core.tuner_switcher import auto_switch_engine
+from core.desktop_snapshot import update_desktop_snapshot
 
 
 def _pct_to_bps(pct, max_chan_bps):
@@ -211,6 +212,7 @@ class AdaptiveTunerEngine:
 
         tel = telemetry_collector.collect(live, tr, cur_slots, target_disk=target_disk)
         self._last_telemetry = tel
+        update_desktop_snapshot(live, tr, tel, st, profiles, qb_up, port)
 
         if not qb_up:
             return

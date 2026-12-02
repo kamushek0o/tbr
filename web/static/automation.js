@@ -72,8 +72,46 @@ async function loadAutomation() {
 
     currentRules = d.rules || [];
     renderRules(currentRules);
+    renderResetTargetsSelector(
+        editingRuleId ? (currentRules.find(x => x.id === editingRuleId)?.reset_notified_rule_ids || []) : [],
+        editingRuleId
+    );
     if (typeof loadDndDigestAndTagging === 'function') loadDndDigestAndTagging();
     if (typeof loadTunerTab === 'function') loadTunerTab();
+}
+
+function renderResetTargetsSelector(selectedIds = [], selfId = null) {
+    const box = document.getElementById('rule-reset-targets-box');
+    if (!box) return;
+    const candidates = currentRules.filter(r => selfId === null || r.id !== selfId);
+    if (!candidates.length) {
+        box.innerHTML = '<span class="lbl-xs muted-text">Нет других правил для связки</span>';
+        checkPingPongWarning();
+        return;
+    }
+    const selSet = new Set((selectedIds || []).map(x => parseInt(x)));
+    box.innerHTML = candidates.map(r => `
+        <label class="row-gap pointer lbl-xs" style="background:var(--bg-panel); padding:4px 8px; border-radius:6px; border:1px solid var(--border);">
+            <input type="checkbox" class="rule-reset-chk" value="${r.id}" ${selSet.has(r.id) ? 'checked' : ''} onchange="checkPingPongWarning()">
+            <span>${escapeHtml(r.name)}</span>
+        </label>
+    `).join('');
+    checkPingPongWarning();
+}
+
+function checkPingPongWarning() {
+    const warn = document.getElementById('rule-pingpong-warn');
+    if (!warn) return;
+    if (editingRuleId === null) {
+        warn.classList.add('hidden');
+        return;
+    }
+    const checkedIds = [...document.querySelectorAll('.rule-reset-chk:checked')].map(c => parseInt(c.value));
+    const hasCycle = checkedIds.some(tid => {
+        const targetRule = currentRules.find(r => r.id === tid);
+        return targetRule && Array.isArray(targetRule.reset_notified_rule_ids) && targetRule.reset_notified_rule_ids.includes(editingRuleId);
+    });
+    warn.classList.toggle('hidden', !hasCycle);
 }
 
 function _fmtBytesBinary(b) {
@@ -97,6 +135,7 @@ function renderRules(rules) {
         return;
     }
     const isEn = (typeof currentLang !== 'undefined' && currentLang === 'en');
+    const namesById = new Map(rules.map(x => [x.id, x.name]));
     const frag = document.createDocumentFragment();
     rules.forEach(r => {
         const conds = [];
@@ -115,10 +154,14 @@ function renderRules(rules) {
         if (r.action_tag) acts.push(`🏷️ +${r.action_tag}`);
         if (r.action_remove_tag) acts.push(`✂️ -${r.action_remove_tag}`);
         if (r.notify) acts.push(t('rule_bot'));
+        if (Array.isArray(r.reset_notified_rule_ids) && r.reset_notified_rule_ids.length) {
+            const tgtNames = r.reset_notified_rule_ids.map(id => namesById.get(id) || `#${id}`);
+            acts.push(`🔄 Сброс: ${tgtNames.join(', ')}`);
+        }
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
-            <td><strong>${escapeHtml(r.name)}</strong></td>
+            <td><strong>${escapeHtml(r.name)}</strong><div class="lbl-micro">${r.auto_reset_on_exit !== false ? 'Авто-сброс' : 'Без авто-сброса'} • пауза ${r.min_notify_cooldown_sec ?? 300}с</div></td>
             <td style="white-space:normal;">${escapeHtml(conds.join(t('rule_and')))}</td>
             <td style="white-space:normal;">${escapeHtml(acts.join(', ') || '—')}</td>
             <td><span class="badge ${r.enabled ? 'badge-up' : 'badge-pause'}">${r.enabled ? t('rule_on') : t('rule_off')}</span></td>
@@ -176,6 +219,10 @@ function editRule(id) {
     document.getElementById('rule-remove-tag').value = r.action_remove_tag || '';
     document.getElementById('rule-pause').checked = Boolean(r.action_pause);
     document.getElementById('rule-notify').checked = Boolean(r.notify);
+    document.getElementById('rule-auto-reset').checked = (r.auto_reset_on_exit !== false);
+    document.getElementById('rule-min-cooldown').value = r.min_notify_cooldown_sec ?? 300;
+
+    renderResetTargetsSelector(r.reset_notified_rule_ids || [], id);
 
     document.getElementById('rule-form-title').textContent = t('card_edit_rule', { id });
     document.getElementById('btn-rule-submit').textContent = t('btn_save');
@@ -199,6 +246,9 @@ function cancelEditRule() {
     document.getElementById('rule-remove-tag').value = '';
     document.getElementById('rule-pause').checked = false;
     document.getElementById('rule-notify').checked = true;
+    document.getElementById('rule-auto-reset').checked = true;
+    document.getElementById('rule-min-cooldown').value = 300;
+    renderResetTargetsSelector([], null);
 
     document.getElementById('rule-form-title').textContent = t('card_add_rule');
     document.getElementById('btn-rule-submit').textContent = t('btn_add');
@@ -249,6 +299,8 @@ async function submitAutomationRule() {
     const spUnit = document.getElementById('rule-speed-unit').value;
     const spMult = spUnit === 'MiB' ? (1024 ** 2) : 1024;
 
+    const resetTargets = [...document.querySelectorAll('.rule-reset-chk:checked')].map(c => parseInt(c.value));
+
     const payload = {
         name: document.getElementById('rule-name').value.trim(),
         time_mode: document.getElementById('rule-time-mode').value,
@@ -261,7 +313,10 @@ async function submitAutomationRule() {
         action_tag: document.getElementById('rule-tag').value.trim(),
         action_remove_tag: document.getElementById('rule-remove-tag').value.trim(),
         action_pause: document.getElementById('rule-pause').checked,
-        notify: document.getElementById('rule-notify').checked
+        notify: document.getElementById('rule-notify').checked,
+        auto_reset_on_exit: document.getElementById('rule-auto-reset').checked,
+        min_notify_cooldown_sec: parseInt(document.getElementById('rule-min-cooldown').value) || 0,
+        reset_notified_rule_ids: resetTargets
     };
 
     let url = '/api/automation/rules';

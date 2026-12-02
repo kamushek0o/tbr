@@ -6,6 +6,7 @@ set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 
 set "ENTRY=%ROOT%\main.py"
+set "DATA_VER=%ROOT%\VERSION;."
 set "DATA_TPL=%ROOT%\web\templates;web\templates"
 set "DATA_STC=%ROOT%\web\static;web\static"
 
@@ -42,14 +43,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python -c "import PyInstaller, flask, pystray, PIL, waitress" >nul 2>&1
+python -c "import PyInstaller, flask, pystray, PIL, waitress, psutil" >nul 2>&1
 if errorlevel 1 (
     echo [📦] Доустанавливаю библиотеки из requirements.txt и PyInstaller...
     python -m pip install --upgrade pip
     if exist "%ROOT%\requirements.txt" (
         python -m pip install -r "%ROOT%\requirements.txt" pyinstaller
     ) else (
-        python -m pip install flask pystray pillow waitress pyinstaller
+        python -m pip install flask pystray pillow waitress psutil pyinstaller
     )
     if errorlevel 1 (
         echo ❌ Не удалось установить зависимости!
@@ -78,6 +79,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name "tbr" ^
     --distpath "%ROOT%\dist\onefile" ^
     --workpath "%ROOT%\build\onefile" ^
     --specpath "%ROOT%\build\onefile" ^
+    --add-data "%DATA_VER%" ^
     --add-data "%DATA_TPL%" ^
     --add-data "%DATA_STC%" "%ENTRY%"
 if errorlevel 1 goto build_error
@@ -102,6 +104,7 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name "tbr" ^
     --distpath "%ROOT%\dist\onedir" ^
     --workpath "%ROOT%\build\onedir" ^
     --specpath "%ROOT%\build\onedir" ^
+    --add-data "%DATA_VER%" ^
     --add-data "%DATA_TPL%" ^
     --add-data "%DATA_STC%" "%ENTRY%"
 if errorlevel 1 goto build_error
