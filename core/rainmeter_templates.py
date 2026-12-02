@@ -44,12 +44,13 @@ def build_default_vars(cap_def, sp_suf):
     return v
 
 
-def build_chart1_histogram(c, sp_suf):
+def build_chart1_histogram(c, sp_suf, cap_def):
+    max_num = max(0.1, float(cap_def or 100.0))
     lines = [
         "[MeasureUp]", "Measure=Calc", f"Formula=#up_{sp_suf}#", "MinValue=0",
-        f"MaxValue=#channel_cap_{sp_suf}#", "DynamicVariables=1", "Group=DesktopData",
+        f"MaxValue={max_num}", "DynamicVariables=1", "Group=DesktopData",
         "[MeasureDl]", "Measure=Calc", f"Formula=#dl_{sp_suf}#", "MinValue=0",
-        f"MaxValue=#channel_cap_{sp_suf}#", "DynamicVariables=1", "Group=DesktopData",
+        f"MaxValue={max_num}", "DynamicVariables=1", "Group=DesktopData",
     ]
     if not c.get('show_graph', True):
         return lines
@@ -79,6 +80,7 @@ def build_chart2_24h_bars(c, skin_w, pad, fs):
     h24 = int(c.get('graph_24h_height', 42))
     lines = [
         "[Meter24hLabel]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=8R",
+        "W=(#SkinW#-#Pad#*2)", "ClipString=1",
         "Text=Отдача за 24 часа (пик #h_max_gb# GiB/ч)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}", "DynamicVariables=1"
     ]
     for i in range(24):
@@ -97,6 +99,7 @@ def build_chart3_gauges(c, fs):
         lines += [
             "[MeasureChanPct]", "Measure=Calc", "Formula=#channel_pct#", "MinValue=0", "MaxValue=100", "DynamicVariables=1", "Group=DesktopData",
             "[MeterChanLabel]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=6R",
+            "W=(#SkinW#-#Pad#*2)", "ClipString=1",
             "Text=Канал: #channel_pct#% (потолок #channel_cap_mbps# Мбит/с)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}", "DynamicVariables=1",
             "[MeterChanBar]", "Meter=Bar", "MeasureName=MeasureChanPct", "X=#Pad#", "Y=3R", "W=(#SkinW#-#Pad#*2)", "H=5",
             "BarOrientation=Horizontal", "BarColor=#AccCol#", "SolidColor=255,255,255,30",
@@ -105,6 +108,7 @@ def build_chart3_gauges(c, fs):
         lines += [
             "[MeasureDiskUsed]", "Measure=Calc", "Formula=#disk_used_pct#", "MinValue=0", "MaxValue=100", "DynamicVariables=1", "Group=DesktopData",
             "[MeterDisk]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=6R",
+            "W=(#SkinW#-#Pad#*2)", "ClipString=1",
             "Text=Диск #disk_path# своб. #disk_free_gb# GiB (#disk_used_pct#% занято)", "FontColor=230,126,34,255", "DynamicVariables=1",
             "[MeterDiskBar]", "Meter=Bar", "MeasureName=MeasureDiskUsed", "X=#Pad#", "Y=3R", "W=(#SkinW#-#Pad#*2)", "H=4",
             "BarOrientation=Horizontal", "BarColor=230,126,34,255", "SolidColor=255,255,255,25",
@@ -118,6 +122,7 @@ def build_chart4_top5(c, fs):
     grp_lbl = {'trackers': 'по трекерам', 'tags': 'по тегам'}.get(c.get('top_group_by', 'torrents'), 'по раздачам')
     lines = [
         "[MeterTopTitle]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=8R",
+        "W=(#SkinW#-#Pad#*2)", "ClipString=1",
         f"Text=Топ-5 ({grp_lbl}, всего #top_total_gb# GiB)", "FontColor=#AccCol#", f"FontSize={max(8, fs - 1)}", "FontWeight=700", "DynamicVariables=1"
     ]
     for i in range(1, 6):
@@ -130,9 +135,9 @@ def build_chart4_top5(c, fs):
         ]
     lines += [
         "[MeasureOtherPct]", "Measure=Calc", "Formula=#other_pct#", "MinValue=0", "MaxValue=100", "DynamicVariables=1", "Group=DesktopData",
-        "[MeterOtherTxt]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=4R", "W=(#SkinW#-#Pad#*2)",
+        "[MeterOtherTxt]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=4R", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
         "Text=Остальные — #other_gb# GiB (#other_pct#%)", f"FontSize={max(8, fs - 1)}", "FontColor=#MutCol#", "DynamicVariables=1",
-        "[MeterOtherBar]", "Meter=Bar", "MeasureName=MeasureOtherPct", "X=#Pad#", "Y=2R", "W=(#SkinW#-#Pad#*2)", "H=3",
+        "[MeterOtherBar]", "Meter=Bar", f"MeasureName=MeasureOtherPct", "X=#Pad#", "Y=2R", "W=(#SkinW#-#Pad#*2)", "H=3",
         "BarOrientation=Horizontal", "BarColor=149,165,166,200", "SolidColor=255,255,255,20",
     ]
     return lines

@@ -179,12 +179,12 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
             "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "X=(#SkinW#-#Pad#)", "Y=0r", "StringAlign=Right", f"Text=DL: #dl_{sp_suf}# {unit_lbl}", f"FontColor={_rgb_str(dl_t)},255", "DynamicVariables=1",
         ]
 
-    lines += build_chart1_histogram(c, sp_suf)
+    lines += build_chart1_histogram(c, sp_suf, cap_def)
     lines += build_chart2_24h_bars(c, w, pad, fs)
     if layout != 'compact':
         lines += build_chart3_gauges(c, fs)
         if c.get('show_tuner', True):
-            lines += ["[MeterTuner]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=6R", "Text=Тюнер: #tuner_mode_name# (#tuner_slots# слотов)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}", "DynamicVariables=1"]
+            lines += ["[MeterTuner]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=6R", "W=(#SkinW#-#Pad#*2)", "ClipString=1", "Text=Тюнер: #tuner_mode_name# (#tuner_slots# слотов)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}", "DynamicVariables=1"]
     elif c.get('show_disk', True):
         lines += build_chart3_gauges({'show_channel_bar': False, 'show_disk': True}, fs)
 
