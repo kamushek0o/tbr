@@ -105,7 +105,7 @@ def _compute_top5_and_other(live, group_by):
         if i - 1 < len(top5):
             nm, val = top5[i - 1]
             clean_nm = str(nm).replace('\r', ' ').replace('\n', ' ').replace('=', '-').replace('"', "'")[:28]
-            res[f'top{i}_name'] = clean_nm
+            res[f'top{i}_name'] = clean_nm or '—'
             res[f'top{i}_gb'] = round(val / (1024 ** 3), 1)
             res[f'top{i}_pct'] = round((val / total_b) * 100.0, 1) if total_b > 0 else 0.0
         else:
@@ -180,6 +180,11 @@ def format_desktop_kv(snap=None):
     data = snap if snap is not None else get_desktop_snapshot()
     lines = []
     for k, v in data.items():
-        clean_v = str(v).replace('\r', ' ').replace('\n', ' ')
+        if v is None:
+            clean_v = '—'
+        else:
+            clean_v = str(v).replace('\r', ' ').replace('\n', ' ').strip()
+            if clean_v == '' or clean_v.lower() in ('none', 'null'):
+                clean_v = '—'
         lines.append(f"{k}={clean_v}")
     return "\n".join(lines) + "\n"

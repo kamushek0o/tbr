@@ -42,9 +42,10 @@ def _resolve_server_url(cfg_obj):
 
 @rainmeter_bp.route('/api/widget/desktop')
 def api_widget_desktop():
-    """Лёгкий эндпоинт для Rainmeter (format=kv) и превью (JSON): читает строго из RAM."""
+    """Лёгкий эндпоинт для Rainmeter (format=kv|ini) и превью (JSON): читает строго из RAM."""
     snap = get_desktop_snapshot()
-    if request.args.get('format', 'json').lower() == 'kv':
+    fmt = request.args.get('format', 'json').lower()
+    if fmt in ('kv', 'ini', 'txt', 'text'):
         return Response(
             format_desktop_kv(snap),
             mimetype='text/plain; charset=utf-8',

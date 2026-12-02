@@ -12,8 +12,8 @@ from core.rainmeter_env import (
     collect_font_bytes, ensure_skin_fonts, refresh_rainmeter_cli
 )
 from core.rainmeter_templates import (
-    PARSE_KV_LUA, build_default_vars, build_chart1_histogram,
-    build_chart2_24h_bars, build_chart3_gauges, build_chart4_top5
+    wp_child, build_chart1_histogram, build_chart2_24h_bars,
+    build_chart3_gauges, build_chart4_top5
 )
 
 DEFAULT_RM_CONFIG = {
@@ -123,7 +123,7 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
     bg_alpha = int(round((int(c['bg_opacity']) / 100.0) * 255))
     gr_alpha = int(round((int(c['graph_opacity']) / 100.0) * 255))
     cap_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
-    cap_def = cap_mbps if is_mbps else round((cap_mbps * 1_000_000) / 8.0 / (1024 * 1024), 2)
+    cap_def = round(float(cap_mbps), 1) if is_mbps else round((cap_mbps * 1_000_000) / 8.0 / (1024 * 1024), 2)
 
     bg_rgb = _rgb_str(_hex_to_rgb_tuple(c['bg_color'], (26, 26, 32)))
     txt_rgb = _rgb_str(_hex_to_rgb_tuple(c['text_color'], (255, 255, 255)))
@@ -142,27 +142,21 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
         "", "[Variables]",
         f"ServerURL={_normalize_rm_server_url(server_url)}", f"ApiToken={api_token}",
         f"FontName={c['font_name']}", f"FontSize={fs}", f"SkinW={w}", f"Pad={pad}", f"Radius={rad}",
-        f"GraphH={int(c['graph_height'])}", f"ChannelCap={cap_def}", f"channel_cap_mbps={cap_mbps}",
+        f"GraphH={int(c['graph_height'])}",
         f"BgCol={bg_rgb},{bg_alpha}", f"TxtCol={txt_rgb},255", f"MutCol={txt_rgb},155", f"AccCol={acc_rgb},255",
         f"UpGraphCol={_rgb_str(up_t)},{gr_alpha}", f"DlGraphCol={_rgb_str(dl_t)},{gr_alpha}",
         f"BothGraphCol={_rgb_str(both_t)},{min(255, gr_alpha + 25)}",
         f"Bar24hCol={h24_rgb},220", f"TopBarCol={top_rgb},220",
         f"PollSec={int(c['poll_sec'])}",
-    ] + build_default_vars(cap_def, sp_suf)
-
-    lines += [
         "", "[MeasureWeb]", "Measure=Plugin", "Plugin=WebParser",
         "URL=#ServerURL#/api/widget/desktop?format=kv",
         "Header=Authorization: Bearer #ApiToken#",
-        "CodePage=65001",
-        "UpdateRate=#PollSec#",
-        "RegExp=(?si)(.*)", "StringIndex=1",
-        'FinishAction=[!CommandMeasure MeasureLua "Parse()"]',
-        'OnConnectErrorAction=[!SetVariable alert_text "Нет связи с tbr"][!UpdateMeter *][!Redraw]',
-        'OnDownloadErrorAction=[!SetVariable alert_text "Ошибка HTTP от tbr"][!UpdateMeter *][!Redraw]',
-        'OnRegExpErrorAction=[!SetVariable alert_text "Пустой ответ tbr"][!UpdateMeter *][!Redraw]',
-        "", "[MeasureLua]", "Measure=Script", "ScriptFile=#@#ParseKV.lua",
-        "", "[MeasureSkinH]", "Measure=Calc", "Formula=Max(60, [MeterBottomPad:Y])", "DynamicVariables=1",
+        "CodePage=65001", "UpdateRate=#PollSec#",
+        "RegExp=(?s)(.*)", "StringIndex=1",
+        "FinishAction=[!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]",
+        'OnConnectErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Нет связи с tbr"][!UpdateMeter *][!Redraw]',
+        'OnDownloadErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Ошибка HTTP tbr"][!UpdateMeter *][!Redraw]',
+        "", "[MeasureSkinH]", "Measure=Calc", "Formula=Max(120, [MeterBottomPad:Y])", "DynamicVariables=1",
         "", "[StyleText]", "FontFace=#FontName#", "FontSize=#FontSize#", "FontColor=#TxtCol#", "AntiAlias=1",
         "", "[MeterBg]", "Meter=Shape", "X=0", "Y=0",
         "Shape=Rectangle 1,1,(#SkinW#-2),([MeasureSkinH]-2),#Radius# | Fill Color #BgCol# | StrokeWidth 1 | Stroke Color 255,255,255,30",
@@ -172,21 +166,48 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
     ]
 
     if c.get('show_qb_status', True) and layout != 'compact':
-        lines += ["[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText", "X=(#SkinW#-#Pad#)", "Y=#Pad#", "StringAlign=Right", "Text=#qb_status# (#alert_text#)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}", "DynamicVariables=1"]
-    if c.get('show_speed', True):
-        lines += [
-            "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=8R", f"Text=UP: #up_{sp_suf}# {unit_lbl}", f"FontColor={_rgb_str(up_t)},255", "FontWeight=700", "DynamicVariables=1",
-            "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "X=(#SkinW#-#Pad#)", "Y=0r", "StringAlign=Right", f"Text=DL: #dl_{sp_suf}# {unit_lbl}", f"FontColor={_rgb_str(dl_t)},255", "DynamicVariables=1",
-        ]
+        lines += (
+            wp_child("MeasureQbStatus", "qb_status", "waiting")
+            + wp_child("MeasureAlertText", "alert_text", "Ожидание...")
+            + [
+                "[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText",
+                "MeasureName=MeasureQbStatus", "MeasureName2=MeasureAlertText",
+                "X=(#SkinW#-#Pad#)", "Y=#Pad#", "StringAlign=Right",
+                "Text=%1 (%2)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}",
+            ]
+        )
 
     lines += build_chart1_histogram(c, sp_suf, cap_def)
+    if c.get('show_speed', True):
+        lines += [
+            "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureUp",
+            "X=#Pad#", "Y=8R", f"Text=UP: %1 {unit_lbl}", f"FontColor={_rgb_str(up_t)},255", "FontWeight=700",
+            "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureDl",
+            "X=(#SkinW#-#Pad#)", "Y=0r", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={_rgb_str(dl_t)},255",
+        ]
+        if c.get('show_graph', True):
+            # Переставляем MeterGraphBg/MeterGraph сразу после MeterDl, если цифры показаны
+            g_idx = lines.index("[MeterGraphBg]")
+            g_slice = lines[g_idx:g_idx + (10 if c.get('graph_grid', True) else 6) + (6 if c.get('graph_mode', 'up_dl') == 'up_dl' else 4)]
+            del lines[g_idx:g_idx + len(g_slice)]
+            lines += g_slice
+
     lines += build_chart2_24h_bars(c, w, pad, fs)
     if layout != 'compact':
-        lines += build_chart3_gauges(c, fs)
+        lines += build_chart3_gauges(c, fs, cap_mbps)
         if c.get('show_tuner', True):
-            lines += ["[MeterTuner]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=6R", "W=(#SkinW#-#Pad#*2)", "ClipString=1", "Text=Тюнер: #tuner_mode_name# (#tuner_slots# слотов)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}", "DynamicVariables=1"]
+            lines += (
+                wp_child("MeasureTunerName", "tuner_mode_name", "Выключен")
+                + wp_child("MeasureTunerSlots", "tuner_slots", "0")
+                + [
+                    "[MeterTuner]", "Meter=String", "MeterStyle=StyleText",
+                    "MeasureName=MeasureTunerName", "MeasureName2=MeasureTunerSlots",
+                    "X=#Pad#", "Y=6R", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+                    "Text=Тюнер: %1 (%2 слотов)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}",
+                ]
+            )
     elif c.get('show_disk', True):
-        lines += build_chart3_gauges({'show_channel_bar': False, 'show_disk': True}, fs)
+        lines += build_chart3_gauges({'show_channel_bar': False, 'show_disk': True}, fs, cap_mbps)
 
     lines += build_chart4_top5(c, fs)
     lines += ["[MeterBottomPad]", "Meter=String", "X=0", "Y=#Pad#R", "W=1", "H=1", "Text="]
@@ -201,16 +222,8 @@ def install_rainmeter_local(rm_cfg, server_url, api_token):
         return False, 'Папка скинов Rainmeter не найдена'
 
     skin_dir = os.path.join(skins_dir, 'tbrPRO')
-    res_dir = os.path.join(skin_dir, '@Resources')
-    os.makedirs(res_dir, exist_ok=True)
+    os.makedirs(os.path.join(skin_dir, '@Resources'), exist_ok=True)
     ensure_skin_fonts(skin_dir, rm_cfg.get('font_name', 'Segoe UI'))
-
-    # Lua 5.1 в Rainmeter падает на UTF-8 BOM, поэтому пишем строго без BOM
-    lua_path = os.path.join(res_dir, 'ParseKV.lua')
-    lua_tmp = lua_path + '.tmp'
-    with open(lua_tmp, 'wb') as f:
-        f.write(PARSE_KV_LUA.encode('utf-8'))
-    os.replace(lua_tmp, lua_path)
 
     ini_text = generate_rainmeter_ini(rm_cfg, server_url, api_token)
     ini_path = os.path.join(skin_dir, 'tbrPRO.ini')
@@ -237,7 +250,6 @@ def build_rmskin_bytes(rm_cfg, server_url, api_token):
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
         zf.writestr('RMSKIN.ini', rmskin_ini.encode('utf-8-sig'))
         zf.writestr('Skins/tbrPRO/tbrPRO.ini', ini_text.encode('utf-8-sig'))
-        zf.writestr('Skins/tbrPRO/@Resources/ParseKV.lua', PARSE_KV_LUA.encode('utf-8'))
         if font_fname and font_bytes:
             zf.writestr(f'Skins/tbrPRO/@Resources/Fonts/{font_fname}', font_bytes)
 
