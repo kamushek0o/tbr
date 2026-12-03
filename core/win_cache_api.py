@@ -30,29 +30,20 @@ if IS_WINDOWS:
 
     class _SYSTEM_INFO(ctypes.Structure):
         _fields_ = [
-            ("wProcessorArchitecture", wintypes.WORD),
-            ("wReserved", wintypes.WORD),
-            ("dwPageSize", wintypes.DWORD),
-            ("lpMinimumApplicationAddress", ctypes.c_void_p),
-            ("lpMaximumApplicationAddress", ctypes.c_void_p),
-            ("dwActiveProcessorMask", ctypes.c_size_t),
-            ("dwNumberOfProcessors", wintypes.DWORD),
-            ("dwProcessorType", wintypes.DWORD),
-            ("dwAllocationGranularity", wintypes.DWORD),
-            ("wProcessorLevel", wintypes.WORD),
+            ("wProcessorArchitecture", wintypes.WORD), ("wReserved", wintypes.WORD),
+            ("dwPageSize", wintypes.DWORD), ("lpMinimumApplicationAddress", ctypes.c_void_p),
+            ("lpMaximumApplicationAddress", ctypes.c_void_p), ("dwActiveProcessorMask", ctypes.c_size_t),
+            ("dwNumberOfProcessors", wintypes.DWORD), ("dwProcessorType", wintypes.DWORD),
+            ("dwAllocationGranularity", wintypes.DWORD), ("wProcessorLevel", wintypes.WORD),
             ("wProcessorRevision", wintypes.WORD),
         ]
 
     class _SYSTEM_MEMORY_LIST_INFORMATION(ctypes.Structure):
         _fields_ = [
-            ("ZeroPageCount", ctypes.c_size_t),
-            ("FreePageCount", ctypes.c_size_t),
-            ("ModifiedPageCount", ctypes.c_size_t),
-            ("ModifiedNoWritePageCount", ctypes.c_size_t),
-            ("BadPageCount", ctypes.c_size_t),
-            ("PageCountByPriority", ctypes.c_size_t * 8),
-            ("RepurposedPagesByPriority", ctypes.c_size_t * 8),
-            ("ModifiedPageCountPageFile", ctypes.c_size_t),
+            ("ZeroPageCount", ctypes.c_size_t), ("FreePageCount", ctypes.c_size_t),
+            ("ModifiedPageCount", ctypes.c_size_t), ("ModifiedNoWritePageCount", ctypes.c_size_t),
+            ("BadPageCount", ctypes.c_size_t), ("PageCountByPriority", ctypes.c_size_t * 8),
+            ("RepurposedPagesByPriority", ctypes.c_size_t * 8), ("ModifiedPageCountPageFile", ctypes.c_size_t),
         ]
 
 
@@ -84,7 +75,6 @@ def check_admin_and_privilege(force=False):
     try:
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
         advapi32 = ctypes.WinDLL('advapi32', use_last_error=True)
-
         if advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), _TOKEN_ADJUST_PRIVILEGES | _TOKEN_QUERY, ctypes.byref(h_token)):
             luid = _LUID()
             if advapi32.LookupPrivilegeValueW(None, "SeProfileSingleProcessPrivilege", ctypes.byref(luid)):
@@ -94,8 +84,7 @@ def check_admin_and_privilege(force=False):
                 tp.Privileges[0].Attributes = _SE_PRIVILEGE_ENABLED
                 ctypes.set_last_error(0)
                 res = advapi32.AdjustTokenPrivileges(h_token, False, ctypes.byref(tp), 0, None, None)
-                err = ctypes.get_last_error()
-                priv_ok = bool(res) and (err == 0)
+                priv_ok = bool(res) and (ctypes.get_last_error() == 0)
     except Exception:
         priv_ok = False
     finally:
@@ -129,19 +118,13 @@ def get_memory_breakdown():
     except Exception:
         pass
 
-    free_mb = avail_mb
-    standby_mb = 0.0
-    modified_mb = 0.0
-    exact = False
-
+    free_mb, standby_mb, modified_mb, exact = avail_mb, 0.0, 0.0, False
     if has_priv:
         try:
             ntdll = ctypes.WinDLL('ntdll', use_last_error=True)
             info = _SYSTEM_MEMORY_LIST_INFORMATION()
             ret_len = ctypes.c_ulong(0)
-            status = ntdll.NtQuerySystemInformation(
-                _SYS_MEMORY_LIST_INFO, ctypes.byref(info), ctypes.sizeof(info), ctypes.byref(ret_len)
-            )
+            status = ntdll.NtQuerySystemInformation(_SYS_MEMORY_LIST_INFO, ctypes.byref(info), ctypes.sizeof(info), ctypes.byref(ret_len))
             if status == 0:
                 page_mb = _get_page_size() / (1024.0 * 1024.0)
                 free_mb = (info.ZeroPageCount + info.FreePageCount) * page_mb
@@ -153,16 +136,9 @@ def get_memory_breakdown():
 
     free_pct = round((free_mb / total_mb) * 100.0, 1) if total_mb > 0 else 0.0
     return {
-        'is_windows': True,
-        'is_admin': is_adm,
-        'has_privilege': has_priv,
-        'exact_lists': exact,
-        'total_mb': round(total_mb, 1),
-        'free_mb': round(free_mb, 1),
-        'free_pct': free_pct,
-        'standby_mb': round(standby_mb, 1),
-        'modified_mb': round(modified_mb, 1),
-        'used_pct': round(used_pct, 1),
+        'is_windows': True, 'is_admin': is_adm, 'has_privilege': has_priv, 'exact_lists': exact,
+        'total_mb': round(total_mb, 1), 'free_mb': round(free_mb, 1), 'free_pct': free_pct,
+        'standby_mb': round(standby_mb, 1), 'modified_mb': round(modified_mb, 1), 'used_pct': round(used_pct, 1),
     }
 
 
@@ -170,7 +146,7 @@ def purge_windows_cache(flush_modified=False):
     if not IS_WINDOWS:
         return False, "Доступно только на Windows", None
 
-    is_adm, has_priv = check_admin_and_privilege(force=True)
+    _, has_priv = check_admin_and_privilege(force=True)
     if not has_priv:
         return False, "Недостаточно прав: запустите tbr от имени Администратора", None
 
@@ -193,10 +169,7 @@ def purge_windows_cache(flush_modified=False):
     after = get_memory_breakdown()
     freed_mb = round(max(0.0, after['free_mb'] - before['free_mb']), 1)
     return True, "Очистка выполнена", {
-        'before_free_mb': before['free_mb'],
-        'after_free_mb': after['free_mb'],
-        'standby_before_mb': before['standby_mb'],
-        'standby_after_mb': after['standby_mb'],
-        'freed_mb': freed_mb,
-        'flushed_modified': bool(flush_modified),
+        'before_free_mb': before['free_mb'], 'after_free_mb': after['free_mb'],
+        'standby_before_mb': before['standby_mb'], 'standby_after_mb': after['standby_mb'],
+        'freed_mb': freed_mb, 'flushed_modified': bool(flush_modified),
     }

@@ -46,39 +46,33 @@ function openBotGuide(type) {
     modal.style.display = 'flex';
 }
 
-function closeBotGuide() {
-    document.getElementById('bot-guide-modal').style.display = 'none';
-}
+function closeBotGuide() { document.getElementById('bot-guide-modal').style.display = 'none'; }
 
 async function loadAutomation() {
-    const res = await api('/api/automation');
-    const d = await res.json();
-    const s = d.settings || {};
+    try {
+        const res = await api('/api/automation');
+        const d = await res.json();
+        const s = d.settings || {};
 
-    document.getElementById('auto-enabled').checked = Boolean(s.enabled);
-    document.getElementById('auto-interval').value = s.interval || 5;
-    document.getElementById('auto-tg-token').value = '';
-    document.getElementById('auto-tg-token').placeholder = s.has_tg_token ? t('token_set_ph') : '123456:ABC-DEF...';
-    document.getElementById('auto-tg-chat').value = s.tg_chat_id || '';
-    document.getElementById('auto-discord').value = '';
-    document.getElementById('auto-discord').placeholder = s.has_discord ? t('webhook_set_ph') : 'https://discord.com/api/webhooks/...';
+        document.getElementById('auto-enabled').checked = Boolean(s.enabled);
+        document.getElementById('auto-interval').value = s.interval || 5;
+        document.getElementById('auto-tg-token').value = '';
+        document.getElementById('auto-tg-token').placeholder = s.has_tg_token ? t('token_set_ph') : '123456:ABC-DEF...';
+        document.getElementById('auto-tg-chat').value = s.tg_chat_id || '';
+        document.getElementById('auto-discord').value = '';
+        document.getElementById('auto-discord').placeholder = s.has_discord ? t('webhook_set_ph') : 'https://discord.com/api/webhooks/...';
 
-    const diskInp = document.getElementById('auto-alert-disk');
-    if (diskInp) diskInp.value = s.alert_disk_gib || '';
-    const qbChk = document.getElementById('auto-alert-qb');
-    if (qbChk) qbChk.checked = Boolean(s.alert_qb_down);
-    const recheckChk = document.getElementById('auto-recheck-io');
-    if (recheckChk) recheckChk.checked = Boolean(s.auto_recheck_enabled);
+        const diskInp = document.getElementById('auto-alert-disk'); if (diskInp) diskInp.value = s.alert_disk_gib || '';
+        const qbChk = document.getElementById('auto-alert-qb'); if (qbChk) qbChk.checked = Boolean(s.alert_qb_down);
+        const recheckChk = document.getElementById('auto-recheck-io'); if (recheckChk) recheckChk.checked = Boolean(s.auto_recheck_enabled);
 
-    currentRules = d.rules || [];
-    renderRules(currentRules);
-    renderResetTargetsSelector(
-        editingRuleId ? (currentRules.find(x => x.id === editingRuleId)?.reset_notified_rule_ids || []) : [],
-        editingRuleId
-    );
-    if (typeof loadDndDigestAndTagging === 'function') loadDndDigestAndTagging();
-    if (typeof loadTunerTab === 'function') loadTunerTab();
-    if (typeof loadWinCacheStatus === 'function') loadWinCacheStatus();
+        currentRules = d.rules || [];
+        renderRules(currentRules);
+        renderResetTargetsSelector(editingRuleId ? (currentRules.find(x => x.id === editingRuleId)?.reset_notified_rule_ids || []) : [], editingRuleId);
+        if (typeof loadDndDigestAndTagging === 'function') loadDndDigestAndTagging();
+        if (typeof loadTunerTab === 'function') loadTunerTab();
+        if (typeof loadWinCacheStatus === 'function') loadWinCacheStatus();
+    } catch (e) { console.error('[Automation] loadAutomation:', e); }
 }
 
 function renderResetTargetsSelector(selectedIds = [], selfId = null) {
@@ -103,10 +97,7 @@ function renderResetTargetsSelector(selectedIds = [], selfId = null) {
 function checkPingPongWarning() {
     const warn = document.getElementById('rule-pingpong-warn');
     if (!warn) return;
-    if (editingRuleId === null) {
-        warn.classList.add('hidden');
-        return;
-    }
+    if (editingRuleId === null) { warn.classList.add('hidden'); return; }
     const checkedIds = [...document.querySelectorAll('.rule-reset-chk:checked')].map(c => parseInt(c.value));
     const hasCycle = checkedIds.some(tid => {
         const targetRule = currentRules.find(r => r.id === tid);
@@ -131,24 +122,16 @@ function _fmtSpeedBinary(bps) {
 function renderRules(rules) {
     const tbody = document.getElementById('rules-tbody');
     tbody.innerHTML = '';
-    if (!rules.length) {
-        tbody.innerHTML = `<tr><td colspan="5" class="center-msg">${t('no_rules')}</td></tr>`;
-        return;
-    }
+    if (!rules.length) { tbody.innerHTML = `<tr><td colspan="5" class="center-msg">${t('no_rules')}</td></tr>`; return; }
     const isEn = (typeof currentLang !== 'undefined' && currentLang === 'en');
     const namesById = new Map(rules.map(x => [x.id, x.name]));
     const frag = document.createDocumentFragment();
     rules.forEach(r => {
         const conds = [];
         if (r.min_ratio > 0) conds.push(`Ratio >= ${r.min_ratio}x`);
-        if (r.min_seed_days > 0) {
-            const tmLbl = r.time_mode === 'time_active' ? (isEn ? 'Active' : 'Актив') : (isEn ? 'Seed' : 'Сид');
-            conds.push(`${tmLbl} >= ${r.min_seed_days} ${t('rule_days_unit')}`);
-        }
+        if (r.min_seed_days > 0) conds.push(`${r.time_mode === 'time_active' ? (isEn ? 'Active' : 'Актив') : (isEn ? 'Seed' : 'Сид')} >= ${r.min_seed_days} ${t('rule_days_unit')}`);
         if (r.min_uploaded_bytes > 0) conds.push(`${isEn ? 'Up' : 'Отдано'} >= ${_fmtBytesBinary(r.min_uploaded_bytes)}`);
-        if (r.speed_op && r.speed_bytes > 0) {
-            conds.push(`${isEn ? 'AvgSpd' : 'СрСкор'} ${r.speed_op} ${_fmtSpeedBinary(r.speed_bytes)} (${r.speed_window_min || 60}m)`);
-        }
+        if (r.speed_op && r.speed_bytes > 0) conds.push(`${isEn ? 'AvgSpd' : 'СрСкор'} ${r.speed_op} ${_fmtSpeedBinary(r.speed_bytes)} (${r.speed_window_min || 60}m)`);
 
         const acts = [];
         if (r.action_pause) acts.push(t('chk_pause'));
@@ -156,8 +139,7 @@ function renderRules(rules) {
         if (r.action_remove_tag) acts.push(`✂️ -${r.action_remove_tag}`);
         if (r.notify) acts.push(t('rule_bot'));
         if (Array.isArray(r.reset_notified_rule_ids) && r.reset_notified_rule_ids.length) {
-            const tgtNames = r.reset_notified_rule_ids.map(id => namesById.get(id) || `#${id}`);
-            acts.push(`🔄 Сброс: ${tgtNames.join(', ')}`);
+            acts.push(`🔄 Сброс: ${r.reset_notified_rule_ids.map(id => namesById.get(id) || `#${id}`).join(', ')}`);
         }
 
         const tr = document.createElement('tr');
@@ -180,7 +162,6 @@ function renderRules(rules) {
 function editRule(id) {
     const r = currentRules.find(x => x.id === id);
     if (!r) return;
-
     editingRuleId = id;
     document.getElementById('rule-name').value = r.name || '';
     document.getElementById('rule-time-mode').value = r.time_mode || 'seeding_time';
@@ -188,32 +169,16 @@ function editRule(id) {
     document.getElementById('rule-days').value = r.min_seed_days > 0 ? r.min_seed_days : '';
 
     const upBytes = r.min_uploaded_bytes || 0;
-    if (upBytes >= 1024 ** 4) {
-        document.getElementById('rule-up-val').value = +(upBytes / (1024 ** 4)).toFixed(3);
-        document.getElementById('rule-up-unit').value = 'TiB';
-    } else if (upBytes >= 1024 ** 3) {
-        document.getElementById('rule-up-val').value = +(upBytes / (1024 ** 3)).toFixed(3);
-        document.getElementById('rule-up-unit').value = 'GiB';
-    } else if (upBytes > 0) {
-        document.getElementById('rule-up-val').value = +(upBytes / (1024 ** 2)).toFixed(2);
-        document.getElementById('rule-up-unit').value = 'MiB';
-    } else {
-        document.getElementById('rule-up-val').value = '';
-        document.getElementById('rule-up-unit').value = 'GiB';
-    }
+    if (upBytes >= 1024 ** 4) { document.getElementById('rule-up-val').value = +(upBytes / (1024 ** 4)).toFixed(3); document.getElementById('rule-up-unit').value = 'TiB'; }
+    else if (upBytes >= 1024 ** 3) { document.getElementById('rule-up-val').value = +(upBytes / (1024 ** 3)).toFixed(3); document.getElementById('rule-up-unit').value = 'GiB'; }
+    else if (upBytes > 0) { document.getElementById('rule-up-val').value = +(upBytes / (1024 ** 2)).toFixed(2); document.getElementById('rule-up-unit').value = 'MiB'; }
+    else { document.getElementById('rule-up-val').value = ''; document.getElementById('rule-up-unit').value = 'GiB'; }
 
     document.getElementById('rule-speed-op').value = r.speed_op || '';
     const spBytes = r.speed_bytes || 0;
-    if (spBytes >= 1024 ** 2) {
-        document.getElementById('rule-speed-val').value = +(spBytes / (1024 ** 2)).toFixed(3);
-        document.getElementById('rule-speed-unit').value = 'MiB';
-    } else if (spBytes > 0) {
-        document.getElementById('rule-speed-val').value = +(spBytes / 1024).toFixed(2);
-        document.getElementById('rule-speed-unit').value = 'KiB';
-    } else {
-        document.getElementById('rule-speed-val').value = '';
-        document.getElementById('rule-speed-unit').value = 'KiB';
-    }
+    if (spBytes >= 1024 ** 2) { document.getElementById('rule-speed-val').value = +(spBytes / (1024 ** 2)).toFixed(3); document.getElementById('rule-speed-unit').value = 'MiB'; }
+    else if (spBytes > 0) { document.getElementById('rule-speed-val').value = +(spBytes / 1024).toFixed(2); document.getElementById('rule-speed-unit').value = 'KiB'; }
+    else { document.getElementById('rule-speed-val').value = ''; document.getElementById('rule-speed-unit').value = 'KiB'; }
     document.getElementById('rule-speed-win').value = r.speed_window_min || 60;
 
     document.getElementById('rule-tag').value = r.action_tag || '';
@@ -222,7 +187,6 @@ function editRule(id) {
     document.getElementById('rule-notify').checked = Boolean(r.notify);
     document.getElementById('rule-auto-reset').checked = (r.auto_reset_on_exit !== false);
     document.getElementById('rule-min-cooldown').value = r.min_notify_cooldown_sec ?? 300;
-
     renderResetTargetsSelector(r.reset_notified_rule_ids || [], id);
 
     document.getElementById('rule-form-title').textContent = t('card_edit_rule', { id });
@@ -233,24 +197,16 @@ function editRule(id) {
 
 function cancelEditRule() {
     editingRuleId = null;
-    document.getElementById('rule-name').value = '';
+    ['rule-name', 'rule-ratio', 'rule-days', 'rule-up-val', 'rule-speed-op', 'rule-speed-val', 'rule-tag', 'rule-remove-tag'].forEach(id => { document.getElementById(id).value = ''; });
     document.getElementById('rule-time-mode').value = 'seeding_time';
-    document.getElementById('rule-ratio').value = '';
-    document.getElementById('rule-days').value = '';
-    document.getElementById('rule-up-val').value = '';
     document.getElementById('rule-up-unit').value = 'GiB';
-    document.getElementById('rule-speed-op').value = '';
-    document.getElementById('rule-speed-val').value = '';
     document.getElementById('rule-speed-unit').value = 'KiB';
     document.getElementById('rule-speed-win').value = 60;
-    document.getElementById('rule-tag').value = '';
-    document.getElementById('rule-remove-tag').value = '';
     document.getElementById('rule-pause').checked = false;
     document.getElementById('rule-notify').checked = true;
     document.getElementById('rule-auto-reset').checked = true;
     document.getElementById('rule-min-cooldown').value = 300;
     renderResetTargetsSelector([], null);
-
     document.getElementById('rule-form-title').textContent = t('card_add_rule');
     document.getElementById('btn-rule-submit').textContent = t('btn_add');
     document.getElementById('btn-rule-cancel').classList.add('hidden');
@@ -292,62 +248,35 @@ async function runAutomationNow() {
 }
 
 async function submitAutomationRule() {
-    const upVal = parseFloat(document.getElementById('rule-up-val').value) || 0;
-    const upUnit = document.getElementById('rule-up-unit').value;
+    const upVal = parseFloat(document.getElementById('rule-up-val').value) || 0, upUnit = document.getElementById('rule-up-unit').value;
     const upMult = upUnit === 'TiB' ? (1024 ** 4) : (upUnit === 'GiB' ? (1024 ** 3) : (1024 ** 2));
-
-    const spVal = parseFloat(document.getElementById('rule-speed-val').value) || 0;
-    const spUnit = document.getElementById('rule-speed-unit').value;
+    const spVal = parseFloat(document.getElementById('rule-speed-val').value) || 0, spUnit = document.getElementById('rule-speed-unit').value;
     const spMult = spUnit === 'MiB' ? (1024 ** 2) : 1024;
-
     const resetTargets = [...document.querySelectorAll('.rule-reset-chk:checked')].map(c => parseInt(c.value));
 
     const payload = {
-        name: document.getElementById('rule-name').value.trim(),
-        time_mode: document.getElementById('rule-time-mode').value,
-        min_ratio: parseFloat(document.getElementById('rule-ratio').value) || 0,
-        min_seed_days: parseFloat(document.getElementById('rule-days').value) || 0,
-        min_uploaded_bytes: upVal > 0 ? Math.round(upVal * upMult) : 0,
-        speed_op: document.getElementById('rule-speed-op').value,
-        speed_bytes: spVal > 0 ? (spVal * spMult) : 0,
-        speed_window_min: parseInt(document.getElementById('rule-speed-win').value) || 60,
-        action_tag: document.getElementById('rule-tag').value.trim(),
-        action_remove_tag: document.getElementById('rule-remove-tag').value.trim(),
-        action_pause: document.getElementById('rule-pause').checked,
-        notify: document.getElementById('rule-notify').checked,
+        name: document.getElementById('rule-name').value.trim(), time_mode: document.getElementById('rule-time-mode').value,
+        min_ratio: parseFloat(document.getElementById('rule-ratio').value) || 0, min_seed_days: parseFloat(document.getElementById('rule-days').value) || 0,
+        min_uploaded_bytes: upVal > 0 ? Math.round(upVal * upMult) : 0, speed_op: document.getElementById('rule-speed-op').value,
+        speed_bytes: spVal > 0 ? (spVal * spMult) : 0, speed_window_min: parseInt(document.getElementById('rule-speed-win').value) || 60,
+        action_tag: document.getElementById('rule-tag').value.trim(), action_remove_tag: document.getElementById('rule-remove-tag').value.trim(),
+        action_pause: document.getElementById('rule-pause').checked, notify: document.getElementById('rule-notify').checked,
         auto_reset_on_exit: document.getElementById('rule-auto-reset').checked,
         min_notify_cooldown_sec: parseInt(document.getElementById('rule-min-cooldown').value) || 0,
         reset_notified_rule_ids: resetTargets
     };
-
-    let url = '/api/automation/rules';
-    if (editingRuleId !== null) {
-        url = '/api/automation/rules/update';
-        payload.id = editingRuleId;
-    }
-
+    const url = editingRuleId !== null ? '/api/automation/rules/update' : '/api/automation/rules';
+    if (editingRuleId !== null) payload.id = editingRuleId;
     try {
         const res = await api(url, 'POST', payload);
         const d = await res.json();
-        if (!res.ok || d.success === false) {
-            return alert(d.error || `HTTP ${res.status}`);
-        }
-        cancelEditRule();
-        loadAutomation();
-    } catch (e) {
-        alert(e.message);
-    }
+        if (!res.ok || d.success === false) return alert(d.error || `HTTP ${res.status}`);
+        cancelEditRule(); loadAutomation();
+    } catch (e) { console.error('[Automation] submitRule:', e); alert(e.message); }
 }
 
-function addAutomationRule() {
-    return submitAutomationRule();
-}
-
-async function toggleRule(id) {
-    await api('/api/automation/rules/toggle', 'POST', { id });
-    loadAutomation();
-}
-
+function addAutomationRule() { return submitAutomationRule(); }
+async function toggleRule(id) { await api('/api/automation/rules/toggle', 'POST', { id }); loadAutomation(); }
 async function deleteRule(id) {
     if (!confirm(t('rule_del_confirm'))) return;
     if (editingRuleId === id) cancelEditRule();

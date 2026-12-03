@@ -13,10 +13,12 @@
     python apply_patch.py              # читает patch.md
     python apply_patch.py my_fix.md    # читает указанный .md
     python apply_patch.py --dry-run    # только показать, что изменится
+    python apply_patch.py --self-test  # прогнать автотесты патчера
 """
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 HEADER_RE = re.compile(r"^#{2,6}\s+`([^`\r\n]+)`")
@@ -26,6 +28,18 @@ KNOWN_NO_EXT = {"Dockerfile", "Makefile", "VERSION", "v", "d"}
 SEARCH_START = "<<<<<<< SEARCH"
 DIVIDER = "======="
 REPLACE_END = ">>>>>>> REPLACE"
+
+
+def _read_utf8_norm(path: Path) -> str:
+    raw = path.read_bytes().decode("utf-8", errors="replace")
+    return raw.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _write_utf8_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp_patch")
+    tmp.write_bytes(text.encode("utf-8"))
+    os.replace(tmp, path)
 
 
 def _is_valid_rel_path(raw: str) -> bool:
@@ -68,7 +82,8 @@ def parse_search_replace_blocks(raw_content: str) -> list[tuple[str, str]]:
 
 
 def parse_markdown_patch(md_text: str) -> list[tuple[str, str]]:
-    lines = md_text.splitlines(keepends=True)
+    norm = md_text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = norm.splitlines(keepends=True)
     results: list[tuple[str, str]] = []
 
     pending_path: str | None = None
@@ -77,7 +92,7 @@ def parse_markdown_patch(md_text: str) -> list[tuple[str, str]]:
     buf: list[str] = []
 
     for line in lines:
-        stripped = line.rstrip("\r\n")
+        stripped = line.rstrip("\n")
 
         if not in_code:
             m_hdr = HEADER_RE.match(stripped)
@@ -111,17 +126,17 @@ def parse_markdown_patch(md_text: str) -> list[tuple[str, str]]:
 
 def _fuzzy_replace(source: str, search: str, replace: str) -> tuple[str, str | None]:
     """Замена с поддержкой нормализации пробелов и окончаний строк."""
-    # 1. Прямой точный поиск
-    count = source.count(search)
+    search_norm = search.replace("\r\n", "\n").replace("\r", "\n")
+    replace_norm = replace.replace("\r\n", "\n").replace("\r", "\n")
+
+    count = source.count(search_norm)
     if count == 1:
-        return source.replace(search, replace, 1), None
+        return source.replace(search_norm, replace_norm, 1), None
     if count > 1:
         return source, f"Найдено {count} одинаковых вхождений! Дай больше строк контекста."
 
-    # 2. Нестрогий поиск (без учета trailing spaces и разных переводов строк)
     src_lines = [l.rstrip() for l in source.splitlines()]
-    srch_lines = [l.rstrip() for l in search.splitlines()]
-
+    srch_lines = [l.rstrip() for l in search_norm.splitlines()]
     if not srch_lines:
         return source, "Блок SEARCH пустой."
 
@@ -140,8 +155,8 @@ def _fuzzy_replace(source: str, search: str, replace: str) -> tuple[str, str | N
     raw_lines = source.splitlines(keepends=True)
     new_source = (
         "".join(raw_lines[:idx])
-        + replace
-        + ("\n" if replace and not replace.endswith("\n") else "")
+        + replace_norm
+        + ("\n" if replace_norm and not replace_norm.endswith("\n") else "")
         + "".join(raw_lines[idx + n_srch :])
     )
     return new_source, None
@@ -150,23 +165,18 @@ def _fuzzy_replace(source: str, search: str, replace: str) -> tuple[str, str | N
 def apply_patch_file(target: Path, content: str, dry_run: bool = False) -> tuple[str, int, str | None]:
     sr_blocks = parse_search_replace_blocks(content)
 
-    # Режим 1: Полная запись файла
     if not sr_blocks:
         tag = "UPD" if target.exists() else "NEW"
-        line_cnt = content.count("\n") + (0 if content.endswith("\n") or not content else 1)
+        clean_content = content.replace("\r\n", "\n").replace("\r", "\n")
+        line_cnt = clean_content.count("\n") + (0 if clean_content.endswith("\n") or not clean_content else 1)
         if not dry_run:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target.with_name(target.name + ".tmp_patch")
-            tmp.write_text(content, encoding="utf-8")
-            os.replace(tmp, target)
+            _write_utf8_atomic(target, clean_content)
         return tag, line_cnt, None
 
-    # Режим 2: Точечные Search/Replace правки
     if not target.exists():
         return "ERR", 0, "Файл не существует на диске для точечного патча."
 
-    source_text = target.read_text(encoding="utf-8", errors="replace")
-    current_text = source_text
+    current_text = _read_utf8_norm(target)
 
     for i, (srch, repl) in enumerate(sr_blocks, 1):
         current_text, err = _fuzzy_replace(current_text, srch, repl)
@@ -177,17 +187,15 @@ def apply_patch_file(target: Path, content: str, dry_run: bool = False) -> tuple
     tag = f"PATCH ({len(sr_blocks)} блоков)"
 
     if not dry_run:
-        tmp = target.with_name(target.name + ".tmp_patch")
-        tmp.write_text(current_text, encoding="utf-8")
-        os.replace(tmp, target)
+        _write_utf8_atomic(target, current_text)
 
     return tag, line_cnt, None
 
 
-def apply_files(root: Path, files: list[tuple[str, str]], dry_run: bool = False) -> None:
+def apply_files(root: Path, files: list[tuple[str, str]], dry_run: bool = False) -> tuple[int, int]:
     if not files:
         print("⚠️ В .md файле не найдено блоков кода под заголовками вида: #### `path/to/file`")
-        return
+        return 0, 0
 
     root_resolved = root.resolve()
     applied = 0
@@ -213,10 +221,52 @@ def apply_files(root: Path, files: list[tuple[str, str]], dry_run: bool = False)
             applied += 1
 
     print(f"\n📊 Обработано: {applied} | Ошибок: {errors}")
+    return applied, errors
+
+
+def run_self_test() -> int:
+    print("🧪 Запуск самотестирования apply_patch.py...\n")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        root = Path(tmpdir)
+        target = root / "demo/mod.py"
+
+        md1 = "#### `demo/mod.py`\n```python\ndef a():\n    return 1\n\ndef b():\n    return 2\n```\n"
+        app, err = apply_files(root, parse_markdown_patch(md1), dry_run=False)
+        assert app == 1 and err == 0 and target.is_file(), "Тест 1 (NEW) упал"
+
+        md_dry = "#### `demo/mod.py`\n```python\n<<<<<<< SEARCH\n    return 1\n=======\n    return 99\n>>>>>>> REPLACE\n```\n"
+        apply_files(root, parse_markdown_patch(md_dry), dry_run=True)
+        assert "return 1" in _read_utf8_norm(target), "Тест 2 (dry-run) изменил файл!"
+
+        target.write_bytes(b"def a():   \r\n    return 1\r\n\r\ndef b():\r\n    return 2\r\n")
+        md_multi = (
+            "#### `demo/mod.py`\n```python\n"
+            "<<<<<<< SEARCH\ndef a():\n    return 1\n=======\ndef a():\n    return 10\n>>>>>>> REPLACE\n"
+            "<<<<<<< SEARCH\ndef b():\n    return 2\n=======\ndef b():\n    return 20\n>>>>>>> REPLACE\n"
+            "```\n"
+        )
+        app, err = apply_files(root, parse_markdown_patch(md_multi), dry_run=False)
+        res_txt = _read_utf8_norm(target)
+        assert app == 1 and err == 0 and "return 10" in res_txt and "return 20" in res_txt, f"Тест 3 упал:\n{res_txt}"
+
+        target.write_bytes(b"x = 1\nx = 1\n")
+        md_dup = "#### `demo/mod.py`\n```python\n<<<<<<< SEARCH\nx = 1\n=======\nx = 2\n>>>>>>> REPLACE\n```\n"
+        _, err = apply_files(root, parse_markdown_patch(md_dup), dry_run=False)
+        assert err == 1 and _read_utf8_norm(target) == "x = 1\nx = 1\n", "Тест 4 (защита от дублей) упал"
+
+        md_miss = "#### `demo/mod.py`\n```python\n<<<<<<< SEARCH\ny = 999\n=======\ny = 0\n>>>>>>> REPLACE\n```\n"
+        _, err = apply_files(root, parse_markdown_patch(md_miss), dry_run=False)
+        assert err == 1, "Тест 5 (отсутствующий фрагмент) упал"
+
+    print("\n🎉 ВСЕ 5 ТЕСТОВ ПРОЙДЕНЫ! Патчер работает как швейцарские часы.")
+    return 0
 
 
 def main():
     args = sys.argv[1:]
+    if "--self-test" in args:
+        sys.exit(run_self_test())
+
     dry_run = "--dry-run" in args
     md_args = [a for a in args if not a.startswith("-")]
     patch_file = Path(md_args[0]) if md_args else Path("patch.md")
@@ -225,9 +275,10 @@ def main():
         print(f"❌ Файл '{patch_file}' не найден. Создай patch.md и вставь туда ответ с кодом.")
         sys.exit(1)
 
-    text = patch_file.read_text(encoding="utf-8", errors="replace")
+    text = _read_utf8_norm(patch_file)
     parsed = parse_markdown_patch(text)
-    apply_files(Path.cwd(), parsed, dry_run=dry_run)
+    _, errors = apply_files(Path.cwd(), parsed, dry_run=dry_run)
+    sys.exit(1 if errors else 0)
 
 
 if __name__ == "__main__":

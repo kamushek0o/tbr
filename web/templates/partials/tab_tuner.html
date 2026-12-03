@@ -13,7 +13,6 @@
         </div>
     </div>
 
-    <!-- Метрики в реальном времени -->
     <div class="tuner-telemetry-grid mb-10">
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap" id="tel-disk-title">Загрузка диска</div><div id="tel-disk" class="val-sm">—</div></div>
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Проц (другие прог.)</div><div id="tel-cpu" class="val-sm">—</div></div>
@@ -23,7 +22,6 @@
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Пиров / Заполн.</div><div id="tel-slots" class="val-sm blue-txt">—</div></div>
     </div>
 
-    <!-- Лента решений -->
     <div class="scroll-box mb-12" style="max-height:135px; border:1px solid var(--border); border-radius:6px;">
         <table>
             <thead><tr><th>Время</th><th>Профиль</th><th>Событие</th><th>Причина</th><th>Пиры</th></tr></thead>
@@ -32,15 +30,14 @@
     </div>
 
     <div class="tuner-columns-grid">
-        <!-- Левая колонка: Конструктор профилей -->
         <div class="tuner-box">
             <div class="row-between mb-8" style="gap:6px;">
                 <select id="tp-profile-select" class="form-control grow-1" style="font-weight:700;" onchange="selectTunerProfile(this.value)"></select>
                 <div class="row-gap" style="gap:4px; flex-wrap:wrap;">
-                    <button class="btn btn-secondary btn-xs" onclick="createNewTunerProfile()" title="Создать новый профиль">+ Новый</button>
-                    <button class="btn btn-secondary btn-xs" onclick="cloneTunerProfile()" title="Клонировать текущий профиль">📋 Клон</button>
-                    <button class="btn btn-secondary btn-xs" onclick="renameTunerProfile()" title="Переименовать / сменить иконку">✏️</button>
-                    <button class="btn btn-danger btn-xs" onclick="deleteTunerProfile()" title="Удалить профиль">🗑️</button>
+                    <button class="btn btn-secondary btn-xs" onclick="createNewTunerProfile()">+ Новый</button>
+                    <button class="btn btn-secondary btn-xs" onclick="cloneTunerProfile()">📋 Клон</button>
+                    <button class="btn btn-secondary btn-xs" onclick="renameTunerProfile()">✏️</button>
+                    <button class="btn btn-danger btn-xs" onclick="deleteTunerProfile()">🗑️</button>
                 </div>
             </div>
             <div class="row-between mb-8">
@@ -70,8 +67,8 @@
 
             <div class="tuner-section-title">ЦЕЛЬ КАНАЛА И СКОРОСТИ</div>
             <div class="tuner-fields-row mb-8">
-                <div class="tuner-field"><span class="lbl-micro">Цель канала (От %)</span><input id="tp-ch-min" type="number" class="form-control tuner-num-input"></div>
-                <div class="tuner-field"><span class="lbl-micro">Цель канала (До %)</span><input id="tp-ch-max" type="number" class="form-control tuner-num-input"></div>
+                <div class="tuner-field"><span class="lbl-micro">Цель (От %)</span><input id="tp-ch-min" type="number" class="form-control tuner-num-input"></div>
+                <div class="tuner-field"><span class="lbl-micro">Цель (До %)</span><input id="tp-ch-max" type="number" class="form-control tuner-num-input"></div>
                 <div class="tuner-field"><span class="lbl-micro">Потолок Up (0=∞)</span><input id="tp-up-pct" type="number" class="form-control tuner-num-input"></div>
                 <div class="tuner-field"><span class="lbl-micro">Потолок DL (0=∞)</span><input id="tp-dl-pct" type="number" class="form-control tuner-num-input"></div>
             </div>
@@ -100,7 +97,7 @@
                 </div>
                 <div class="tuner-guard-row" id="guard-row-ram">
                     <label class="row-gap pointer lbl-xs tuner-guard-label no-wrap"><input id="tp-g-ram-en" type="checkbox" onchange="syncTunerDisabledStates()"> <span>Запас памяти</span></label>
-                    <div class="tuner-field"><span class="lbl-micro">Мин. % (тревога)</span><input id="tp-g-ram-min" type="number" class="form-control tuner-num-input"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Мин. %</span><input id="tp-g-ram-min" type="number" class="form-control tuner-num-input"></div>
                     <div class="tuner-field"><span class="lbl-micro">Возврат %</span><input id="tp-g-ram-rec" type="number" class="form-control tuner-num-input"></div>
                 </div>
                 <div class="tuner-guard-row" id="guard-row-net">
@@ -114,20 +111,20 @@
                 <summary>⚙️ Тонкие настройки пиров и задержек</summary>
                 <div class="tuner-details-body">
                     <div class="tuner-fields-row mb-8 align-end">
-                        <div class="tuner-field"><span class="lbl-micro">Пиров отдачи на раздачу (Min)</span><input id="tp-pt-up-min" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Пиров отдачи на раздачу (Max)</span><input id="tp-pt-up-max" type="number" class="form-control tuner-num-input"></div>
+                        <div class="tuner-field"><span class="lbl-micro">Пиров на раздачу (Min)</span><input id="tp-pt-up-min" type="number" class="form-control tuner-num-input"></div>
+                        <div class="tuner-field"><span class="lbl-micro">Пиров на раздачу (Max)</span><input id="tp-pt-up-max" type="number" class="form-control tuner-num-input"></div>
                         <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:5px;"><input id="tp-pt-up-auto" type="checkbox" onchange="syncTunerDisabledStates()"> Авто 28%</label>
                     </div>
                     <div class="tuner-fields-row mb-8 align-end">
-                        <div class="tuner-field"><span class="lbl-micro">Соединений всего (Min)</span><input id="tp-mc-min" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Соединений всего (Max)</span><input id="tp-mc-max" type="number" class="form-control tuner-num-input"></div>
+                        <div class="tuner-field"><span class="lbl-micro">Соединений (Min)</span><input id="tp-mc-min" type="number" class="form-control tuner-num-input"></div>
+                        <div class="tuner-field"><span class="lbl-micro">Соединений (Max)</span><input id="tp-mc-max" type="number" class="form-control tuner-num-input"></div>
                         <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:5px;"><input id="tp-mc-auto" type="checkbox" onchange="syncTunerDisabledStates()"> Авто ×4</label>
                     </div>
                     <div class="tuner-fields-row mb-8">
                         <div class="tuner-field"><span class="lbl-micro">Соед. на раздачу (Min)</span><input id="tp-pt-con-min" type="number" class="form-control tuner-num-input"></div>
                         <div class="tuner-field"><span class="lbl-micro">Соед. на раздачу (Max)</span><input id="tp-pt-con-max" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Пауза перед разгоном (с) <span class="tuner-help" onclick="alert(this.title)" title="Сколько ждать после снижения пиров, прежде чем снова пробовать повышать">?</span></span><input id="tp-cd-sec" type="number" class="form-control tuner-num-input"></div>
-                        <div class="tuner-field"><span class="lbl-micro">Шаг прибавления пиров</span><input id="tp-step-up" type="number" class="form-control tuner-num-input"></div>
+                        <div class="tuner-field"><span class="lbl-micro">Пауза разгона (с)</span><input id="tp-cd-sec" type="number" class="form-control tuner-num-input"></div>
+                        <div class="tuner-field"><span class="lbl-micro">Шаг разгона</span><input id="tp-step-up" type="number" class="form-control tuner-num-input"></div>
                     </div>
                     <label class="row-gap pointer lbl-xs no-wrap"><input id="tp-yield-turtle" type="checkbox"> Не мешать ручному лимиту скорости в qB</label>
                     <label class="row-gap pointer lbl-xs no-wrap"><input id="tp-clear-cache" type="checkbox"> 🧹 Разово очищать кэш Windows при входе в профиль</label>
@@ -135,7 +132,6 @@
             </details>
         </div>
 
-        <!-- Правая колонка: Общие настройки + Приоритетные правила -->
         <div class="tuner-box">
             <div class="row-between mb-8">
                 <span class="lbl-sm" style="margin:0; font-weight:700;">🧠 АВТОПЕРЕКЛЮЧЕНИЕ ПРОФИЛЕЙ</span>
@@ -143,7 +139,7 @@
             </div>
             <div class="tuner-fields-row mb-8">
                 <div class="tuner-field grow-1"><span class="lbl-micro">Профиль по умолчанию</span><select id="tr-def-profile" class="form-control"></select></div>
-                <div class="tuner-field"><span class="lbl-micro">Частота проверки ПК (сек) <span class="tuner-help" onclick="alert(this.title)" title="Как часто проверять запущенные игры и загрузку системы (2..30 сек)">?</span></span><input id="tr-poll-sec" type="number" min="2" max="30" class="form-control tuner-num-input" value="3"></div>
+                <div class="tuner-field"><span class="lbl-micro">Опрос ПК (сек)</span><input id="tr-poll-sec" type="number" min="2" max="30" class="form-control tuner-num-input" value="3"></div>
                 <div class="tuner-field grow-1">
                     <span class="lbl-micro">Если я переключил вручную:</span>
                     <select id="tr-ov-policy" class="form-control">
@@ -162,43 +158,26 @@
                 <div id="tuner-rules-list" class="col-gap scroll-box" style="max-height:190px; gap:6px;"></div>
             </div>
 
-            <!-- Форма правила -->
             <div id="tuner-rule-editor" class="tuner-block-divider hidden">
-                <div class="row-between mb-6">
-                    <b id="tr-edit-title" class="lbl-xs accent-txt">Новое правило</b>
-                    <button class="btn btn-secondary btn-xs" onclick="cancelTunerRuleEdit()">✕</button>
-                </div>
+                <div class="row-between mb-6"><b id="tr-edit-title" class="lbl-xs accent-txt">Новое правило</b><button class="btn btn-secondary btn-xs" onclick="cancelTunerRuleEdit()">✕</button></div>
                 <div class="tuner-fields-row mb-8">
                     <div class="tuner-field grow-1"><span class="lbl-micro">Название правила</span><input id="tr-f-name" class="form-control" placeholder="Напр: Контра / Ночной турбо"></div>
                     <div class="tuner-field grow-1"><span class="lbl-micro">Целевой профиль</span><select id="tr-f-target" class="form-control"></select></div>
                 </div>
-
                 <div class="tuner-rule-cond mb-6">
-                    <div class="row-between mb-6">
-                        <label class="row-gap pointer lbl-xs"><input id="tr-f-proc-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> <b>🎮 Отслеживаемые программы</b></label>
-                        <button type="button" class="btn btn-secondary btn-xs" onclick="openAppsPickerModal()">🔍 Выбрать программы</button>
-                    </div>
+                    <div class="row-between mb-6"><label class="row-gap pointer lbl-xs"><input id="tr-f-proc-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> <b>🎮 Отслеживаемые программы</b></label><button type="button" class="btn btn-secondary btn-xs" onclick="openAppsPickerModal()">🔍 Выбрать программы</button></div>
                     <div id="tr-f-proc-chips" class="row-wrap" style="gap:4px;"></div>
                 </div>
-
                 <div class="tuner-rule-cond mb-6" id="tr-f-sched-box">
                     <label class="row-gap pointer lbl-xs mb-6"><input id="tr-f-sched-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> <b>⏰ Расписание по времени</b></label>
-                    <div class="row-wrap mb-6" style="gap:6px;">
-                        <input id="tr-f-sched-start" type="time" class="form-control" style="width:95px;" value="01:00">
-                        <span>—</span>
-                        <input id="tr-f-sched-end" type="time" class="form-control" style="width:95px;" value="08:00">
-                    </div>
+                    <div class="row-wrap mb-6" style="gap:6px;"><input id="tr-f-sched-start" type="time" class="form-control" style="width:95px;" value="01:00"><span>—</span><input id="tr-f-sched-end" type="time" class="form-control" style="width:95px;" value="08:00"></div>
                     <div class="row-wrap" style="gap:6px;">
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="0" checked> Пн</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="1" checked> Вт</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="2" checked> Ср</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="3" checked> Чт</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="4" checked> Пт</label>
-                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="5" checked> Сб</label>
+                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="0" checked> Пн</label><label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="1" checked> Вт</label>
+                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="2" checked> Ср</label><label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="3" checked> Чт</label>
+                        <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="4" checked> Пт</label><label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="5" checked> Сб</label>
                         <label class="lbl-xs"><input type="checkbox" class="tr-f-day" value="6" checked> Вс</label>
                     </div>
                 </div>
-
                 <div class="tuner-rule-cond mb-8" id="tr-f-ext-box">
                     <label class="row-gap pointer lbl-xs mb-6"><input id="tr-f-ext-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> <b>⚡ Нагрузка от других программ</b></label>
                     <div class="tuner-guard-row mb-6"><label class="lbl-xs tuner-guard-label no-wrap"><input id="tr-f-cpu-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> Проц %</label><div class="tuner-field"><span class="lbl-micro">Тревога</span><input id="tr-f-cpu-w" type="number" class="form-control tuner-num-input"></div><div class="tuner-field"><span class="lbl-micro">Возврат</span><input id="tr-f-cpu-r" type="number" class="form-control tuner-num-input"></div></div>
@@ -206,7 +185,6 @@
                     <div class="tuner-guard-row mb-6"><label class="lbl-xs tuner-guard-label no-wrap"><input id="tr-f-ram-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> Память %</label><div class="tuner-field"><span class="lbl-micro">Мин.</span><input id="tr-f-ram-w" type="number" class="form-control tuner-num-input"></div><div class="tuner-field"><span class="lbl-micro">Возврат</span><input id="tr-f-ram-r" type="number" class="form-control tuner-num-input"></div></div>
                     <div class="tuner-guard-row"><label class="lbl-xs tuner-guard-label no-wrap"><input id="tr-f-disk-en" type="checkbox" onchange="syncRuleFormDisabledStates()"> Диск %</label><div class="tuner-field"><span class="lbl-micro">Тревога</span><input id="tr-f-disk-w" type="number" class="form-control tuner-num-input"></div><div class="tuner-field"><span class="lbl-micro">Возврат</span><input id="tr-f-disk-r" type="number" class="form-control tuner-num-input"></div></div>
                 </div>
-
                 <div class="tuner-fields-row mb-8">
                     <div class="tuner-field"><span class="lbl-micro">Ждать при запуске (сек)</span><input id="tr-f-enter" type="number" class="form-control tuner-num-input" value="10"></div>
                     <div class="tuner-field"><span class="lbl-micro">Ждать после закрытия (сек)</span><input id="tr-f-exit" type="number" class="form-control tuner-num-input" value="180"></div>
@@ -217,29 +195,15 @@
     </div>
 </div>
 
-<!-- Диалог дружелюбного выбора программ -->
 <div id="tuner-apps-modal" class="modal-backdrop" onclick="if(event.target===this)closeAppsPickerModal()">
     <div class="modal" style="max-width:640px; max-height:86vh; display:flex; flex-direction:column;">
-        <div class="row-between mb-8">
-            <div class="card-title" style="margin:0;">🎮 ВЫБОР ПРОГРАММ ДЛЯ ОТСЛЕЖИВАНИЯ</div>
-            <button class="btn btn-secondary btn-xs" onclick="closeAppsPickerModal()">Готово ✕</button>
-        </div>
+        <div class="row-between mb-8"><div class="card-title" style="margin:0;">🎮 ВЫБОР ПРОГРАММ ДЛЯ ОТСЛЕЖИВАНИЯ</div><button class="btn btn-secondary btn-xs" onclick="closeAppsPickerModal()">Готово ✕</button></div>
         <div id="apps-modal-selected" class="row-wrap mb-8" style="gap:4px;"></div>
-        <div class="row-gap mb-8">
-            <input id="apps-modal-search" class="form-control grow-1" placeholder="🔍 Поиск по названию (Counter-Strike, OBS, Photoshop)..." oninput="filterAppsCatalog()">
-            <input id="apps-modal-manual" class="form-control" style="width:155px;" placeholder="Свой .exe вручную">
-            <button class="btn btn-xs" onclick="addManualAppToRule()">+</button>
-        </div>
+        <div class="row-gap mb-8"><input id="apps-modal-search" class="form-control grow-1" placeholder="🔍 Поиск по названию (Counter-Strike, OBS, Photoshop)..." oninput="filterAppsCatalog()"><input id="apps-modal-manual" class="form-control" style="width:155px;" placeholder="Свой .exe вручную"><button class="btn btn-xs" onclick="addManualAppToRule()">+</button></div>
         <div class="scroll-box" style="flex:1; max-height:52vh; border:1px solid var(--border); border-radius:6px; padding:8px;">
             <div class="lbl-xs accent-txt mb-6"><b>📚 Популярные программы (работает и с телефона):</b></div>
             <div id="apps-modal-catalog" class="col-gap mb-12" style="gap:8px;"></div>
-            <div class="row-between mb-6" style="border-top:1px dashed var(--border); padding-top:8px;">
-                <span class="lbl-xs blue-txt"><b>🖥️ Сейчас запущено на ПК:</b></span>
-                <div class="row-gap">
-                    <label class="lbl-xs pointer"><input id="apps-modal-sys" type="checkbox" onchange="loadRunningAppsForModal()"> Показать системные</label>
-                    <button class="btn btn-secondary btn-xs" onclick="loadRunningAppsForModal()">🔄</button>
-                </div>
-            </div>
+            <div class="row-between mb-6" style="border-top:1px dashed var(--border); padding-top:8px;"><span class="lbl-xs blue-txt"><b>🖥️ Сейчас запущено на ПК:</b></span><div class="row-gap"><label class="lbl-xs pointer"><input id="apps-modal-sys" type="checkbox" onchange="loadRunningAppsForModal()"> Показать системные</label><button class="btn btn-secondary btn-xs" onclick="loadRunningAppsForModal()">🔄</button></div></div>
             <div id="apps-modal-running" class="row-wrap" style="gap:5px;"></div>
         </div>
     </div>

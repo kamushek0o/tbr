@@ -21,12 +21,23 @@ async function api(url, method = 'GET', body = null) {
             opts.body = JSON.stringify(body);
         }
     }
-    const res = await fetch(url, opts);
-    if (res.status === 401) {
-        window.location.href = '/login';
-        throw new Error('Auth required');
+    try {
+        const res = await fetch(url, opts);
+        if (res.status === 401) {
+            console.error(`[tbr API] 401 Unauthorized: ${method} ${url}`);
+            window.location.href = '/login';
+            throw new Error('Auth required');
+        }
+        if (!res.ok) {
+            let detail = '';
+            try { detail = await res.clone().text(); } catch (_) {}
+            console.error(`[tbr API] HTTP ${res.status} (${method} ${url}):`, detail.slice(0, 300));
+        }
+        return res;
+    } catch (err) {
+        console.error(`[tbr API] Network error (${method} ${url}):`, err);
+        throw err;
     }
-    return res;
 }
 
 function formatBytesJS(bytes) {
@@ -83,13 +94,12 @@ function refreshActiveTab() {
     } else if (active === 'automation') {
         loadAutomation();
         if (typeof loadAutoExtrasTab === 'function') loadAutoExtrasTab();
-    } else if (active === 'merger') loadTorrents(true);
-    else if (active === 'tools') {
+    } else if (active === 'tools') {
         if (typeof loadRainmeterTab === 'function') loadRainmeterTab();
         if (typeof loadToolsTab === 'function') loadToolsTab();
         if (typeof loadSafetyToolsTab === 'function') loadSafetyToolsTab();
         if (typeof loadNetOpsTab === 'function') loadNetOpsTab();
-    }
+    } else if (active === 'merger') loadTorrents(true);
     checkQbStatus();
 }
 

@@ -23,9 +23,7 @@ BASE_PROFILE_TEMPLATE = {
 
 BUILTIN_PRESETS = [
     {
-        'id': 'turbo_night',
-        'name': 'Турбо / Ночь',
-        'icon': '🚀',
+        'id': 'turbo_night', 'name': 'Турбо / Ночь', 'icon': '🚀',
         'config': {
             'max_uploads_min': 20, 'max_uploads_max': 150, 'max_uploads_start': 60,
             'per_torrent_up_min': 5, 'per_torrent_up_max': 45, 'per_torrent_up_auto': True,
@@ -44,9 +42,7 @@ BUILTIN_PRESETS = [
         }
     },
     {
-        'id': 'performance',
-        'name': 'Производительность',
-        'icon': '⚡',
+        'id': 'performance', 'name': 'Производительность', 'icon': '⚡',
         'config': {
             'max_uploads_min': 30, 'max_uploads_max': 80, 'max_uploads_start': 40,
             'per_torrent_up_min': 4, 'per_torrent_up_max': 25, 'per_torrent_up_auto': True,
@@ -65,9 +61,7 @@ BUILTIN_PRESETS = [
         }
     },
     {
-        'id': 'balance',
-        'name': 'Баланс / Дневной',
-        'icon': '⚖️',
+        'id': 'balance', 'name': 'Баланс / Дневной', 'icon': '⚖️',
         'config': {
             'max_uploads_min': 15, 'max_uploads_max': 45, 'max_uploads_start': 25,
             'per_torrent_up_min': 3, 'per_torrent_up_max': 15, 'per_torrent_up_auto': True,
@@ -86,9 +80,7 @@ BUILTIN_PRESETS = [
         }
     },
     {
-        'id': 'gaming',
-        'name': 'Игровой (CS2)',
-        'icon': '🎮',
+        'id': 'gaming', 'name': 'Игровой (CS2)', 'icon': '🎮',
         'config': {
             'max_uploads_min': 4, 'max_uploads_max': 12, 'max_uploads_start': 8,
             'per_torrent_up_min': 2, 'per_torrent_up_max': 5, 'per_torrent_up_auto': True,
@@ -97,8 +89,7 @@ BUILTIN_PRESETS = [
             'active_uploads_mode': 'range', 'active_uploads_min': 3, 'active_uploads_max': 6,
             'channel_target_min': 60, 'channel_target_max': 80,
             'up_limit_pct': 80, 'dl_limit_pct': 80, 'squeeze_enabled': True, 'squeeze_up_pct': 35, 'squeeze_dl_pct': 35,
-            'cooldown_sec': 180, 'step_up_size': 2, 'yield_to_turtle': True,
-            'clear_win_cache_on_enter': True,
+            'cooldown_sec': 180, 'step_up_size': 2, 'yield_to_turtle': True, 'clear_win_cache_on_enter': True,
             'guards': {
                 'disk': {'enabled': True, 'target_disk': '', 'warn': 55, 'crit': 80, 'recover': 35},
                 'cpu':  {'enabled': True, 'warn': 50, 'recover': 35},
@@ -108,9 +99,7 @@ BUILTIN_PRESETS = [
         }
     },
     {
-        'id': 'quiet_min',
-        'name': 'Тихий минимум',
-        'icon': '🤫',
+        'id': 'quiet_min', 'name': 'Тихий минимум', 'icon': '🤫',
         'config': {
             'max_uploads_min': 3, 'max_uploads_max': 6, 'max_uploads_start': 4,
             'per_torrent_up_min': 1, 'per_torrent_up_max': 3, 'per_torrent_up_auto': False,
@@ -131,47 +120,24 @@ BUILTIN_PRESETS = [
 ]
 
 POPULAR_APPS_CATALOG = [
-    {
-        'category': 'Игры',
-        'icon': '🎮',
-        'apps': [
-            {'exe': 'cs2.exe', 'name': 'Counter-Strike 2', 'icon': '🔫'},
-            {'exe': 'dota2.exe', 'name': 'Dota 2', 'icon': '⚔️'},
-            {'exe': 'GTA5.exe', 'name': 'GTA V', 'icon': '🚗'},
-            {'exe': 'VALORANT-Win64-Shipping.exe', 'name': 'Valorant', 'icon': '🎯'},
-            {'exe': 'TslGame.exe', 'name': 'PUBG: Battlegrounds', 'icon': '🪖'},
-            {'exe': 'r5apex.exe', 'name': 'Apex Legends', 'icon': '🦊'},
-            {'exe': 'RustClient.exe', 'name': 'Rust', 'icon': '🪨'},
-            {'exe': 'WorldOfTanks.exe', 'name': 'World of Tanks', 'icon': '🛡️'},
-            {'exe': 'javaw.exe', 'name': 'Minecraft (Java)', 'icon': '⛏️'},
-            {'exe': 'EscapeFromTarkov.exe', 'name': 'Escape from Tarkov', 'icon': '🎒'},
-            {'exe': 'FortniteClient-Win64-Shipping.exe', 'name': 'Fortnite', 'icon': '🏗️'},
-            {'exe': 'Cyberpunk2077.exe', 'name': 'Cyberpunk 2077', 'icon': '🦾'},
-        ]
-    },
-    {
-        'category': 'Стрим и звонки',
-        'icon': '🎙️',
-        'apps': [
-            {'exe': 'obs64.exe', 'name': 'OBS Studio', 'icon': '🎥'},
-            {'exe': 'Discord.exe', 'name': 'Discord', 'icon': '🎧'},
-            {'exe': 'Zoom.exe', 'name': 'Zoom', 'icon': '📹'},
-            {'exe': 'Telegram.exe', 'name': 'Telegram Desktop', 'icon': '✈️'},
-            {'exe': 'ms-teams.exe', 'name': 'Microsoft Teams', 'icon': '💼'},
-        ]
-    },
-    {
-        'category': 'Тяжёлый софт и лаунчеры',
-        'icon': '🛠️',
-        'apps': [
-            {'exe': 'Adobe Premiere Pro.exe', 'name': 'Premiere Pro', 'icon': '🎬'},
-            {'exe': 'Resolve.exe', 'name': 'DaVinci Resolve', 'icon': '🎞️'},
-            {'exe': 'Photoshop.exe', 'name': 'Adobe Photoshop', 'icon': '🎨'},
-            {'exe': 'blender.exe', 'name': 'Blender 3D', 'icon': '🧊'},
-            {'exe': 'steam.exe', 'name': 'Steam', 'icon': '🚂'},
-            {'exe': 'EpicGamesLauncher.exe', 'name': 'Epic Games', 'icon': '🏪'},
-        ]
-    }
+    {'category': 'Игры', 'icon': '🎮', 'apps': [
+        {'exe': 'cs2.exe', 'name': 'Counter-Strike 2', 'icon': '🔫'}, {'exe': 'dota2.exe', 'name': 'Dota 2', 'icon': '⚔️'},
+        {'exe': 'GTA5.exe', 'name': 'GTA V', 'icon': '🚗'}, {'exe': 'VALORANT-Win64-Shipping.exe', 'name': 'Valorant', 'icon': '🎯'},
+        {'exe': 'TslGame.exe', 'name': 'PUBG: Battlegrounds', 'icon': '🪖'}, {'exe': 'r5apex.exe', 'name': 'Apex Legends', 'icon': '🦊'},
+        {'exe': 'RustClient.exe', 'name': 'Rust', 'icon': '🪨'}, {'exe': 'WorldOfTanks.exe', 'name': 'World of Tanks', 'icon': '🛡️'},
+        {'exe': 'javaw.exe', 'name': 'Minecraft (Java)', 'icon': '⛏️'}, {'exe': 'EscapeFromTarkov.exe', 'name': 'Escape from Tarkov', 'icon': '🎒'},
+        {'exe': 'FortniteClient-Win64-Shipping.exe', 'name': 'Fortnite', 'icon': '🏗️'}, {'exe': 'Cyberpunk2077.exe', 'name': 'Cyberpunk 2077', 'icon': '🦾'},
+    ]},
+    {'category': 'Стрим и звонки', 'icon': '🎙️', 'apps': [
+        {'exe': 'obs64.exe', 'name': 'OBS Studio', 'icon': '🎥'}, {'exe': 'Discord.exe', 'name': 'Discord', 'icon': '🎧'},
+        {'exe': 'Zoom.exe', 'name': 'Zoom', 'icon': '📹'}, {'exe': 'Telegram.exe', 'name': 'Telegram Desktop', 'icon': '✈️'},
+        {'exe': 'ms-teams.exe', 'name': 'Microsoft Teams', 'icon': '💼'},
+    ]},
+    {'category': 'Тяжёлый софт и лаунчеры', 'icon': '🛠️', 'apps': [
+        {'exe': 'Adobe Premiere Pro.exe', 'name': 'Premiere Pro', 'icon': '🎬'}, {'exe': 'Resolve.exe', 'name': 'DaVinci Resolve', 'icon': '🎞️'},
+        {'exe': 'Photoshop.exe', 'name': 'Adobe Photoshop', 'icon': '🎨'}, {'exe': 'blender.exe', 'name': 'Blender 3D', 'icon': '🧊'},
+        {'exe': 'steam.exe', 'name': 'Steam', 'icon': '🚂'}, {'exe': 'EpicGamesLauncher.exe', 'name': 'Epic Games', 'icon': '🏪'},
+    ]}
 ]
 
 APP_FRIENDLY_NAMES = {}

@@ -31,12 +31,8 @@
                         <input type="number" id="auto-alert-disk" class="form-control" style="width:80px;" placeholder="0" min="0" step="5">
                         <span class="lbl-xs muted-text">GiB (0 = выкл, гистерезис +5 GiB)</span>
                     </div>
-                    <label class="row-gap pointer lbl-xs">
-                        <input type="checkbox" id="auto-alert-qb"> Алерт при отвале WebUI qBittorrent (> 2.5 мин)
-                    </label>
-                    <label class="row-gap pointer lbl-xs">
-                        <input type="checkbox" id="auto-recheck-io"> Авто-перепроверка при ошибках диска (I/O, макс. 1 попытка -> тег io-error)
-                    </label>
+                    <label class="row-gap pointer lbl-xs"><input type="checkbox" id="auto-alert-qb"> Алерт при отвале WebUI qBittorrent (> 2.5 мин)</label>
+                    <label class="row-gap pointer lbl-xs"><input type="checkbox" id="auto-recheck-io"> Авто-перепроверка при ошибках диска (I/O, макс. 1 попытка -> тег io-error)</label>
                 </div>
             </div>
 
@@ -62,34 +58,21 @@
                 </div>
                 <div class="grid-2" style="gap:12px;">
                     <div>
-                        <label class="row-gap pointer lbl-xs mb-8">
-                            <input type="checkbox" id="dnd-enabled"> <b>Включить «Тихий час»</b> (критические тревоги пробивают)
-                        </label>
-                        <div class="row-gap mb-8" style="gap:6px;">
-                            <span class="lbl-xs">С:</span><input type="time" id="dnd-start" class="form-control" style="width:100px;" value="23:00">
-                            <span class="lbl-xs">До:</span><input type="time" id="dnd-end" class="form-control" style="width:100px;" value="08:00">
-                        </div>
+                        <label class="row-gap pointer lbl-xs mb-8"><input type="checkbox" id="dnd-enabled"> <b>Включить «Тихий час»</b> (критические тревоги пробивают)</label>
+                        <div class="row-gap mb-8" style="gap:6px;"><span class="lbl-xs">С:</span><input type="time" id="dnd-start" class="form-control" style="width:100px;" value="23:00"><span class="lbl-xs">До:</span><input type="time" id="dnd-end" class="form-control" style="width:100px;" value="08:00"></div>
                         <div class="row-wrap" style="gap:6px;">
-                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="0" checked> Пн</label>
-                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="1" checked> Вт</label>
-                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="2" checked> Ср</label>
-                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="3" checked> Чт</label>
-                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="4" checked> Пт</label>
-                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="5" checked> Сб</label>
+                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="0" checked> Пн</label><label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="1" checked> Вт</label>
+                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="2" checked> Ср</label><label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="3" checked> Чт</label>
+                            <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="4" checked> Пт</label><label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="5" checked> Сб</label>
                             <label class="lbl-xs"><input type="checkbox" class="dnd-day-chk" value="6" checked> Вс</label>
                         </div>
                     </div>
                     <div>
                         <label class="lbl-sm">Авто-дайджест статистики:</label>
                         <div class="row-wrap" style="gap:6px;">
-                            <select id="digest-mode" class="form-control" style="width:140px;">
-                                <option value="off">Выключен</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option>
-                            </select>
+                            <select id="digest-mode" class="form-control" style="width:140px;"><option value="off">Выключен</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option></select>
                             <input type="number" id="digest-hour" class="form-control" style="width:65px;" min="0" max="23" value="21" title="Час отправки">
-                            <select id="digest-weekday" class="form-control" style="width:95px;">
-                                <option value="0">Пн</option><option value="1">Вт</option><option value="2">Ср</option>
-                                <option value="3">Чт</option><option value="4">Пт</option><option value="5">Сб</option><option value="6" selected>Вс</option>
-                            </select>
+                            <select id="digest-weekday" class="form-control" style="width:95px;"><option value="0">Пн</option><option value="1">Вт</option><option value="2">Ср</option><option value="3">Чт</option><option value="4">Пт</option><option value="5">Сб</option><option value="6" selected>Вс</option></select>
                         </div>
                         <div class="lbl-xs muted-text mt-10">Если ПК был выключен, бот дошлёт сводку при старте.</div>
                     </div>
@@ -108,60 +91,25 @@
                 <div style="width:140px;"><label class="lbl-sm">Метрика времени:</label><select id="rule-time-mode" class="form-control"><option value="seeding_time">Время сида</option><option value="time_active">Время актива</option></select></div>
                 <div style="width:95px;"><label class="lbl-sm" data-i18n="lbl_rule_ratio">Мин. Ratio:</label><input type="number" step="0.1" min="0" id="rule-ratio" class="form-control" placeholder="2.0"></div>
                 <div style="width:95px;"><label class="lbl-sm" data-i18n="lbl_rule_days">Мин. дней:</label><input type="number" step="0.5" min="0" id="rule-days" class="form-control" placeholder="14"></div>
-                <div style="width:170px;">
-                    <label class="lbl-sm">Мин. отдано:</label>
-                    <div class="row-gap">
-                        <input type="number" step="0.1" min="0" id="rule-up-val" class="form-control" placeholder="500">
-                        <select id="rule-up-unit" class="form-control" style="width:76px;"><option value="MiB">MiB</option><option value="GiB" selected>GiB</option><option value="TiB">TiB</option></select>
-                    </div>
-                </div>
+                <div style="width:170px;"><label class="lbl-sm">Мин. отдано:</label><div class="row-gap"><input type="number" step="0.1" min="0" id="rule-up-val" class="form-control" placeholder="500"><select id="rule-up-unit" class="form-control" style="width:76px;"><option value="MiB">MiB</option><option value="GiB" selected>GiB</option><option value="TiB">TiB</option></select></div></div>
             </div>
             <div class="row-wrap mb-10">
-                <div style="width:320px;">
-                    <label class="lbl-sm">Средняя скорость (окно W мин):</label>
-                    <div class="row-gap">
-                        <select id="rule-speed-op" class="form-control" style="width:75px;"><option value="">выкл</option><option value=">=">&gt;=</option><option value="<">&lt;</option></select>
-                        <input type="number" step="0.1" min="0" id="rule-speed-val" class="form-control" placeholder="100">
-                        <select id="rule-speed-unit" class="form-control" style="width:82px;"><option value="KiB">KiB/s</option><option value="MiB">MiB/s</option></select>
-                        <input type="number" min="1" max="10080" id="rule-speed-win" class="form-control" style="width:70px;" value="60" title="Окно W в минутах">
-                    </div>
-                </div>
+                <div style="width:320px;"><label class="lbl-sm">Средняя скорость (окно W мин):</label><div class="row-gap"><select id="rule-speed-op" class="form-control" style="width:75px;"><option value="">выкл</option><option value=">=">&gt;=</option><option value="<">&lt;</option></select><input type="number" step="0.1" min="0" id="rule-speed-val" class="form-control" placeholder="100"><select id="rule-speed-unit" class="form-control" style="width:82px;"><option value="KiB">KiB/s</option><option value="MiB">MiB/s</option></select><input type="number" min="1" max="10080" id="rule-speed-win" class="form-control" style="width:70px;" value="60" title="Окно W в минутах"></div></div>
                 <div style="width:130px;"><label class="lbl-sm" data-i18n="lbl_rule_tag">Повесить тег:</label><input type="text" id="rule-tag" class="form-control" placeholder="done (опц.)" data-i18n-ph="rule_tag_ph"></div>
                 <div style="width:130px;"><label class="lbl-sm">Снять тег:</label><input type="text" id="rule-remove-tag" class="form-control" placeholder="active (опц.)"></div>
-                <div class="row-gap" style="align-self:flex-end; padding-bottom: 4px;">
-                    <label class="row-gap pointer lbl-xs"><input type="checkbox" id="rule-pause"> <span data-i18n="chk_pause">⏸️ Пауза</span></label>
-                    <label class="row-gap pointer lbl-xs"><input type="checkbox" id="rule-notify" checked> <span data-i18n="chk_notify">📣 Уведомить</span></label>
-                </div>
+                <div class="row-gap" style="align-self:flex-end; padding-bottom: 4px;"><label class="row-gap pointer lbl-xs"><input type="checkbox" id="rule-pause"> <span data-i18n="chk_pause">⏸️ Пауза</span></label><label class="row-gap pointer lbl-xs"><input type="checkbox" id="rule-notify" checked> <span data-i18n="chk_notify">📣 Уведомить</span></label></div>
             </div>
-
-            <!-- Сброс уведомлений и защита от спама -->
             <div class="card mb-10" style="background:var(--bg-input); border:1px solid var(--border); padding:8px 12px;">
                 <div class="row-wrap mb-8" style="gap:14px;">
-                    <label class="row-gap pointer lbl-xs">
-                        <input type="checkbox" id="rule-auto-reset" checked>
-                        <span><b>Авто-сброс при возврате в норму</b> (можно отключить, если правило сбрасывает напарник)</span>
-                    </label>
-                    <div class="row-gap">
-                        <span class="lbl-xs">Мин. пауза между повторами (сек):</span>
-                        <input type="number" id="rule-min-cooldown" class="form-control tuner-num-input" style="width:85px;" min="0" max="86400" value="300">
-                    </div>
+                    <label class="row-gap pointer lbl-xs"><input type="checkbox" id="rule-auto-reset" checked><span><b>Авто-сброс при возврате в норму</b> (можно отключить, если правило сбрасывает напарник)</span></label>
+                    <div class="row-gap"><span class="lbl-xs">Мин. пауза между повторами (сек):</span><input type="number" id="rule-min-cooldown" class="form-control tuner-num-input" style="width:85px;" min="0" max="86400" value="300"></div>
                 </div>
                 <div class="lbl-xs muted-text mb-6"><b>При срабатывании сбросить замок уведомлений для:</b> (связка «Авария ↔ Восстановление»)</div>
                 <div id="rule-reset-targets-box" class="row-wrap" style="gap:8px;"></div>
                 <div id="rule-pingpong-warn" class="lbl-xs orange-txt hidden mt-10">⚠️ Риск пинг-понга: выбранное правило также сбрасывает текущее (от спама защищает мин. пауза).</div>
             </div>
-
-            <div class="row-end mb-10">
-                <button id="btn-rule-cancel" class="btn btn-secondary hidden" onclick="cancelEditRule()" data-i18n="btn_cancel">Отмена</button>
-                <button id="btn-rule-submit" class="btn" onclick="submitAutomationRule()" data-i18n="btn_add">➕ Добавить</button>
-            </div>
-
-            <div class="scroll-box" style="max-height: 260px;">
-                <table>
-                    <thead><tr><th data-i18n="th_rule_name">Название</th><th data-i18n="th_rule_cond">Условие</th><th data-i18n="th_rule_act">Действия</th><th data-i18n="th_rule_status">Статус</th><th data-i18n="th_rule_ctrl">Управление</th></tr></thead>
-                    <tbody id="rules-tbody"><tr><td colspan="5" class="center-msg" data-i18n="no_rules">Нет правил</td></tr></tbody>
-                </table>
-            </div>
+            <div class="row-end mb-10"><button id="btn-rule-cancel" class="btn btn-secondary hidden" onclick="cancelEditRule()" data-i18n="btn_cancel">Отмена</button><button id="btn-rule-submit" class="btn" onclick="submitAutomationRule()" data-i18n="btn_add">➕ Добавить</button></div>
+            <div class="scroll-box" style="max-height: 260px;"><table><thead><tr><th data-i18n="th_rule_name">Название</th><th data-i18n="th_rule_cond">Условие</th><th data-i18n="th_rule_act">Действия</th><th data-i18n="th_rule_status">Статус</th><th data-i18n="th_rule_ctrl">Управление</th></tr></thead><tbody id="rules-tbody"><tr><td colspan="5" class="center-msg" data-i18n="no_rules">Нет правил</td></tr></tbody></table></div>
         </div>
 
         <div class="card" id="tagging-rules-card">
@@ -173,11 +121,6 @@
                 <input type="text" id="tag-rule-target" class="form-control" style="width:130px;" placeholder="Целевой тег">
                 <button class="btn" onclick="addTaggingRule()">➕ Добавить</button>
             </div>
-            <div class="scroll-box" style="max-height: 200px;">
-                <table>
-                    <thead><tr><th>Название</th><th>Условие</th><th>Тег</th><th>Статус</th><th>Управление</th></tr></thead>
-                    <tbody id="tagging-rules-tbody"><tr><td colspan="5" class="center-msg">Загрузка...</td></tr></tbody>
-                </table>
-            </div>
+            <div class="scroll-box" style="max-height: 200px;"><table><thead><tr><th>Название</th><th>Условие</th><th>Тег</th><th>Статус</th><th>Управление</th></tr></thead><tbody id="tagging-rules-tbody"><tr><td colspan="5" class="center-msg">Загрузка...</td></tr></tbody></table></div>
         </div>
     </div>

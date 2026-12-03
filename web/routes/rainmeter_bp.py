@@ -109,9 +109,7 @@ def api_rainmeter_prepare():
         return jsonify({'success': False, 'env': env, 'error': env.get('message')})
 
     rm_cfg = get_saved_rm_config()
-    actions = []
-    downloaded = None
-
+    actions, downloaded = [], None
     if env.get('skins_dir'):
         tbr_dir = os.path.join(env['skins_dir'], 'tbrPRO')
         ok_f, msg_f = ensure_skin_fonts(tbr_dir, rm_cfg.get('font_name', 'Segoe UI'))
@@ -177,9 +175,7 @@ def api_rainmeter_presets():
     if request.method == 'GET':
         return jsonify({'presets': list_rm_presets()})
     d = request.get_json(silent=True) or {}
-    name = d.get('name', 'Пресет виджета')
-    cfg_data = d.get('config') or get_saved_rm_config()
-    pid = save_rm_preset(name, cfg_data)
+    pid = save_rm_preset(d.get('name', 'Пресет виджета'), d.get('config') or get_saved_rm_config())
     return jsonify({'success': bool(pid), 'id': pid, 'presets': list_rm_presets()})
 
 
@@ -187,8 +183,7 @@ def api_rainmeter_presets():
 def api_rainmeter_presets_load():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
-    p = get_rm_preset(d.get('id', 0))
+    p = get_rm_preset((request.get_json(silent=True) or {}).get('id', 0))
     if not p:
         return jsonify({'success': False, 'error': 'Пресет не найден'}), 404
     saved = save_rm_config(p['config'])
@@ -204,6 +199,5 @@ def api_rainmeter_presets_load():
 def api_rainmeter_presets_delete():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
-    ok = delete_rm_preset(d.get('id', 0))
+    ok = delete_rm_preset((request.get_json(silent=True) or {}).get('id', 0))
     return jsonify({'success': ok, 'presets': list_rm_presets()})

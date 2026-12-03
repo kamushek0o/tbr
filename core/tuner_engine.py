@@ -12,97 +12,11 @@ from core.tuner_db import (
     ALLOWED_PREFS_KEYS, get_tuner_state, update_tuner_state,
     get_tuner_profiles_map, list_switch_rules, add_tuner_history
 )
+from core.tuner_math import compute_derived_limits, evaluate_guards
 from core.tuner_telemetry import telemetry_collector
 from core.tuner_switcher import auto_switch_engine
 from core.desktop_snapshot import update_desktop_snapshot
 from core.win_cache_ctrl import win_cache_ctrl
-
-
-def _pct_to_bps(pct, max_chan_bps):
-    p = max(0, int(pct or 0))
-    if p <= 0 or p >= 100:
-        return 0
-    return max(1024, int(max_chan_bps * (p / 100.0)))
-
-
-def _compute_derived_limits(max_up, prof, max_chan_bps, squeezed=False, act_up_val=None, baseline=None):
-    mu = max(int(prof.get('max_uploads_min', 4)), min(int(prof.get('max_uploads_max', 150)), int(max_up)))
-    if prof.get('per_torrent_up_auto', True):
-        pt_up = max(int(prof.get('per_torrent_up_min', 2)), min(int(prof.get('per_torrent_up_max', 40)), int(round(mu * 0.28))))
-    else:
-        pt_up = int(prof.get('per_torrent_up_max', 15))
-
-    if prof.get('max_connec_auto', True):
-        mc = max(int(prof.get('max_connec_min', 16)), min(int(prof.get('max_connec_max', 600)), mu * 4))
-    else:
-        mc = int(prof.get('max_connec_max', 200))
-
-    pt_con = max(int(prof.get('per_torrent_connec_min', 8)), min(int(prof.get('per_torrent_connec_max', 150)), int(round(mc * 0.22))))
-
-    if squeezed and prof.get('squeeze_enabled'):
-        up_lim = _pct_to_bps(prof.get('squeeze_up_pct', 40), max_chan_bps)
-        dl_lim = _pct_to_bps(prof.get('squeeze_dl_pct', 40), max_chan_bps)
-    else:
-        up_lim = _pct_to_bps(prof.get('up_limit_pct', 0), max_chan_bps)
-        dl_lim = _pct_to_bps(prof.get('dl_limit_pct', 0), max_chan_bps)
-
-    res = {
-        'max_uploads': mu, 'max_uploads_per_torrent': pt_up,
-        'max_connec': mc, 'max_connec_per_torrent': pt_con,
-        'up_limit': up_lim, 'dl_limit': dl_lim,
-    }
-    act_mode = prof.get('active_uploads_mode', 'keep')
-    if act_mode == 'fixed':
-        res['max_active_uploads'] = int(prof.get('active_uploads_min', 10))
-    elif act_mode == 'range':
-        if act_up_val is not None:
-            res['max_active_uploads'] = max(int(prof.get('active_uploads_min', 3)), min(int(prof.get('active_uploads_max', 20)), int(act_up_val)))
-        else:
-            res['max_active_uploads'] = int(prof.get('active_uploads_max', 15))
-    elif baseline and 'max_active_uploads' in baseline:
-        res['max_active_uploads'] = int(baseline['max_active_uploads'])
-    return res
-
-
-def _evaluate_guards(prof, tel):
-    g = prof.get('guards') or {}
-    warn, crit, green = [], False, True
-
-    d = g.get('disk') or {}
-    if d.get('enabled'):
-        if tel['disk_busy'] >= float(d.get('warn', 80)):
-            warn.append(f"Диск {tel['disk_busy']}%")
-        if tel['disk_busy'] >= float(d.get('crit', 95)):
-            crit = True
-        if tel['disk_busy'] > float(d.get('recover', 50)):
-            green = False
-
-    c = g.get('cpu') or {}
-    if c.get('enabled'):
-        if tel['cpu_ext'] >= float(c.get('warn', 70)):
-            warn.append(f"Проц {tel['cpu_ext']}%")
-        if tel['cpu_ext'] >= 95.0:
-            crit = True
-        if tel['cpu_ext'] > float(c.get('recover', 45)):
-            green = False
-
-    r = g.get('ram') or {}
-    if r.get('enabled'):
-        if tel['ram_free'] < float(r.get('min_free', 15)):
-            warn.append(f"RAM своб. {tel['ram_free']}%")
-        if tel['ram_free'] < max(5.0, float(r.get('min_free', 15)) * 0.5):
-            crit = True
-        if tel['ram_free'] < float(r.get('recover_free', 25)):
-            green = False
-
-    n = g.get('net') or {}
-    if n.get('enabled'):
-        if tel['net_ext_pct'] >= float(n.get('warn_pct', 30)):
-            warn.append(f"Сеть {tel['net_ext_pct']}%")
-        if tel['net_ext_pct'] > float(n.get('recover_pct', 15)):
-            green = False
-
-    return warn, crit, green
 
 
 class AdaptiveTunerEngine:
@@ -117,11 +31,7 @@ class AdaptiveTunerEngine:
         self._last_switch_reason = ''
 
     def get_live_snapshot(self):
-        return {
-            'state': get_tuner_state(),
-            'telemetry': dict(self._last_telemetry),
-            'switch_reason': self._last_switch_reason
-        }
+        return {'state': get_tuner_state(), 'telemetry': dict(self._last_telemetry), 'switch_reason': self._last_switch_reason}
 
     def _capture_baseline_if_needed(self, ip, port, st):
         if st.get('dirty_flag') and st.get('baseline'):
@@ -266,7 +176,7 @@ class AdaptiveTunerEngine:
         cur_limits = st.get('current_limits') or {}
         p_label = profiles.get(mode, {}).get('name', mode)
         if not cur_limits:
-            init_lim = _compute_derived_limits(prof.get('max_uploads_start', 25), prof, tel['max_channel_bps'], baseline=base)
+            init_lim = compute_derived_limits(prof.get('max_uploads_start', 25), prof, tel['max_channel_bps'], baseline=base)
             self._apply_if_changed(ip, port, {}, init_lim, p_label, 'start', f"Включён профиль «{p_label}»")
             if prof.get('clear_win_cache_on_enter'):
                 win_cache_ctrl.on_profile_enter(p_label)
@@ -275,20 +185,18 @@ class AdaptiveTunerEngine:
         now = time.time()
         poll_sec = max(2, min(30, int(st.get('poll_interval_sec') or 3)))
         req_streak = 3 if poll_sec <= 4 else 2
-        warn_list, is_crit, all_green = _evaluate_guards(prof, tel)
+        warn_list, is_crit, all_green = evaluate_guards(prof, tel)
         self._warn_streak = (self._warn_streak + 1) if warn_list else 0
 
         if self._warn_streak >= req_streak and (now - self._last_step_down_ts) >= 18.0:
             self._last_step_down_ts = now
             old_mu = int(cur_limits.get('max_uploads', prof.get('max_uploads_start', 20)))
-            step_d = max(5, int(round(old_mu * 0.2)))
-            new_mu = max(int(prof.get('max_uploads_min', 4)), old_mu - step_d)
+            new_mu = max(int(prof.get('max_uploads_min', 4)), old_mu - max(5, int(round(old_mu * 0.2))))
             act_up = cur_limits.get('max_active_uploads')
             if is_crit and prof.get('active_uploads_mode') == 'range' and act_up is not None:
                 act_up = max(int(prof.get('active_uploads_min', 3)), int(act_up) - 2)
-            new_lim = _compute_derived_limits(new_mu, prof, tel['max_channel_bps'], squeezed=True, act_up_val=act_up, baseline=base)
-            cd = max(20, int(prof.get('cooldown_sec', 150)))
-            update_tuner_state(cooldown_until=now + cd)
+            new_lim = compute_derived_limits(new_mu, prof, tel['max_channel_bps'], squeezed=True, act_up_val=act_up, baseline=base)
+            update_tuner_state(cooldown_until=now + max(20, int(prof.get('cooldown_sec', 150))))
             self._apply_if_changed(ip, port, cur_limits, new_lim, p_label, 'step_down', f"Защита: {', '.join(warn_list)}")
             return
 
@@ -296,12 +204,11 @@ class AdaptiveTunerEngine:
             if all_green and tel['channel_pct'] < float(prof.get('channel_target_min', 80)) and tel['slots_fill_pct'] >= 75.0:
                 self._last_step_up_ts = now
                 old_mu = int(cur_limits.get('max_uploads', prof.get('max_uploads_start', 20)))
-                step_u = max(1, int(prof.get('step_up_size', 4)))
-                new_mu = min(int(prof.get('max_uploads_max', 150)), old_mu + step_u)
+                new_mu = min(int(prof.get('max_uploads_max', 150)), old_mu + max(1, int(prof.get('step_up_size', 4))))
                 act_up = cur_limits.get('max_active_uploads')
                 if prof.get('active_uploads_mode') == 'range' and act_up is not None:
                     act_up = min(int(prof.get('active_uploads_max', 15)), int(act_up) + 1)
-                new_lim = _compute_derived_limits(new_mu, prof, tel['max_channel_bps'], squeezed=False, act_up_val=act_up, baseline=base)
+                new_lim = compute_derived_limits(new_mu, prof, tel['max_channel_bps'], squeezed=False, act_up_val=act_up, baseline=base)
                 self._apply_if_changed(ip, port, cur_limits, new_lim, p_label, 'step_up', f"Разгон (канал {tel['channel_pct']}%, пиры {tel['slots_fill_pct']}%)")
 
     def start(self):

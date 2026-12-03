@@ -15,7 +15,6 @@ function syncTunerDisabledStates() {
         document.getElementById(rowId)?.classList.toggle('tuner-row-disabled', !en);
         inputIds.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = !en; });
     };
-
     setGroupState('tp-g-disk-en', 'guard-row-disk', ['tp-g-disk-target', 'tp-g-disk-warn', 'tp-g-disk-crit', 'tp-g-disk-rec']);
     setGroupState('tp-g-cpu-en', 'guard-row-cpu', ['tp-g-cpu-warn', 'tp-g-cpu-rec']);
     setGroupState('tp-g-ram-en', 'guard-row-ram', ['tp-g-ram-min', 'tp-g-ram-rec']);
@@ -23,8 +22,7 @@ function syncTunerDisabledStates() {
 
     const sqEn = Boolean(document.getElementById('tp-sq-en')?.checked);
     ['tp-sq-up', 'tp-sq-dl'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.disabled = !sqEn;
+        const el = document.getElementById(id); if (el) el.disabled = !sqEn;
         document.getElementById(`wrap-${id}`)?.classList.toggle('tuner-row-disabled', !sqEn);
     });
 
@@ -37,7 +35,6 @@ function syncTunerDisabledStates() {
 
     const ptUpAuto = Boolean(document.getElementById('tp-pt-up-auto')?.checked);
     ['tp-pt-up-min', 'tp-pt-up-max'].forEach(id => { const e = document.getElementById(id); if (e) e.disabled = ptUpAuto; });
-
     const mcAuto = Boolean(document.getElementById('tp-mc-auto')?.checked);
     ['tp-mc-min', 'tp-mc-max'].forEach(id => { const e = document.getElementById(id); if (e) e.disabled = mcAuto; });
 }
@@ -55,8 +52,7 @@ function _renderProfileSelectors(activeMode) {
         else if (_tunerProfiles.length) _tunerCurProfileId = _tunerProfiles[0].id;
     }
     ['tr-def-profile', 'tr-f-target'].forEach(id => {
-        const s = document.getElementById(id);
-        if (!s) return;
+        const s = document.getElementById(id); if (!s) return;
         const cur = s.value;
         s.innerHTML = _tunerProfiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</option>`).join('');
         if (cur && _tunerProfiles.some(p => p.id === cur)) s.value = cur;
@@ -64,11 +60,8 @@ function _renderProfileSelectors(activeMode) {
 }
 
 function _updateDiskSelectorOptions(selectedVal) {
-    const sel = document.getElementById('tp-g-disk-target');
-    if (!sel) return;
-    sel.innerHTML = '';
-    sel.add(new Option('Авто (по раздачам)', ''));
-    sel.add(new Option('Все диски (Max)', 'ALL'));
+    const sel = document.getElementById('tp-g-disk-target'); if (!sel) return;
+    sel.innerHTML = ''; sel.add(new Option('Авто (по раздачам)', '')); sel.add(new Option('Все диски (Max)', 'ALL'));
     _tunerAvailableDisks.forEach(d => sel.add(new Option(`${d.path} (${d.free_fmt} своб.)`, d.path)));
     sel.value = selectedVal || '';
 }
@@ -93,28 +86,18 @@ async function refreshTunerState(initEditors = false) {
         _renderProfileSelectors(mode);
         if (initEditors) {
             selectTunerProfile(_tunerCurProfileId);
-            const pSec = document.getElementById('tr-poll-sec');
-            if (pSec) pSec.value = _tunerState.poll_interval_sec || 3;
-            const dSel = document.getElementById('tr-def-profile');
-            if (dSel) dSel.value = _tunerState.default_profile_id || 'performance';
-            const ovSel = document.getElementById('tr-ov-policy');
-            if (ovSel) ovSel.value = _tunerState.manual_override_policy || '2h';
+            const pSec = document.getElementById('tr-poll-sec'); if (pSec) pSec.value = _tunerState.poll_interval_sec || 3;
+            const dSel = document.getElementById('tr-def-profile'); if (dSel) dSel.value = _tunerState.default_profile_id || 'performance';
+            const ovSel = document.getElementById('tr-ov-policy'); if (ovSel) ovSel.value = _tunerState.manual_override_policy || '2h';
         }
 
         const chk = document.getElementById('tuner-auto-chk');
         if (chk) chk.checked = Boolean(_tunerState.auto_switch_enabled);
-
         const reason = d.switch_reason || _tunerState.last_reason || 'Выключен';
         const badge = document.getElementById('tuner-reason-badge');
-        if (badge) {
-            badge.textContent = reason;
-            badge.className = mode === 'off' ? 'badge badge-pause' : 'badge badge-up';
-        }
+        if (badge) { badge.textContent = reason; badge.className = mode === 'off' ? 'badge badge-pause' : 'badge badge-up'; }
         const hb = document.getElementById('tuner-header-badge');
-        if (hb) {
-            hb.textContent = mode === 'off' ? '🎛️ Тюнер: Выкл' : `🎛️ ${getProfileLabel(mode)}`;
-            hb.className = mode === 'off' ? 'badge badge-pause pointer admin-only' : 'badge badge-up pointer admin-only';
-        }
+        if (hb) { hb.textContent = mode === 'off' ? '🎛️ Тюнер: Выкл' : `🎛️ ${getProfileLabel(mode)}`; hb.className = mode === 'off' ? 'badge badge-pause pointer admin-only' : 'badge badge-up pointer admin-only'; }
         document.getElementById('tuner-btn-clear-ov')?.classList.toggle('hidden', !_tunerState.manual_override_mode);
 
         const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
@@ -134,7 +117,7 @@ async function refreshTunerState(initEditors = false) {
                 <tr><td>${escapeHtml(h.time)}</td><td>${escapeHtml(h.mode)}</td><td><span class="badge badge-pause">${escapeHtml(h.event_type)}</span></td><td style="white-space:normal;">${escapeHtml(h.reason)}</td><td>${h.old_slots}→${h.new_slots}</td></tr>
             `).join('') : '<tr><td colspan="5" class="center-msg">Нет событий</td></tr>';
         }
-    } catch (e) {}
+    } catch (e) { console.error('[Tuner] refreshTunerState:', e); }
 }
 
 async function setTunerMode(mode) {
@@ -230,8 +213,7 @@ async function saveTunerProfile() {
 }
 
 async function createNewTunerProfile() {
-    const name = prompt('Название нового профиля:');
-    if (!name || !name.trim()) return;
+    const name = prompt('Название нового профиля:'); if (!name || !name.trim()) return;
     const icon = prompt('Иконка (эмодзи):', '⚙️') || '⚙️';
     const res = await api('/api/tuner/profiles', 'POST', { is_new: true, name: name.trim(), icon: icon.trim(), config: _collectProfileFormConfig() });
     if (res.ok) { const d = await res.json(); _tunerProfiles = d.profiles; _tunerCurProfileId = d.profile.id; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(_tunerCurProfileId); }
@@ -239,17 +221,14 @@ async function createNewTunerProfile() {
 
 async function cloneTunerProfile() {
     const pObj = _tunerProfiles.find(x => x.id === _tunerCurProfileId);
-    const name = prompt('Название копии профиля:', pObj ? `${pObj.name} (копия)` : 'Копия');
-    if (!name || !name.trim()) return;
+    const name = prompt('Название копии профиля:', pObj ? `${pObj.name} (копия)` : 'Копия'); if (!name || !name.trim()) return;
     const res = await api('/api/tuner/profiles', 'POST', { clone_from: _tunerCurProfileId, name: name.trim(), icon: pObj?.icon || '⚙️' });
     if (res.ok) { const d = await res.json(); _tunerProfiles = d.profiles; _tunerCurProfileId = d.profile.id; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(_tunerCurProfileId); }
 }
 
 async function renameTunerProfile() {
-    const pObj = _tunerProfiles.find(x => x.id === _tunerCurProfileId);
-    if (!pObj) return;
-    const name = prompt('Новое название профиля:', pObj.name);
-    if (!name || !name.trim()) return;
+    const pObj = _tunerProfiles.find(x => x.id === _tunerCurProfileId); if (!pObj) return;
+    const name = prompt('Новое название профиля:', pObj.name); if (!name || !name.trim()) return;
     const icon = prompt('Иконка (эмодзи):', pObj.icon) || pObj.icon;
     const res = await api('/api/tuner/profiles', 'POST', { id: pObj.id, name: name.trim(), icon: icon.trim(), config: _collectProfileFormConfig() });
     if (res.ok) { _tunerProfiles = (await res.json()).profiles; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(pObj.id); }
@@ -261,15 +240,13 @@ async function deleteTunerProfile() {
     const res = await api('/api/tuner/profiles', 'POST', { delete_id: pObj.id });
     const d = await res.json();
     if (!res.ok || !d.success) return alert(d.message || 'Ошибка удаления');
-    _tunerProfiles = d.profiles;
-    _tunerCurProfileId = _tunerProfiles[0]?.id || 'performance';
-    _renderProfileSelectors(_tunerState.mode || 'off');
-    selectTunerProfile(_tunerCurProfileId);
+    _tunerProfiles = d.profiles; _tunerCurProfileId = _tunerProfiles[0]?.id || 'performance';
+    _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(_tunerCurProfileId);
     if (typeof loadTunerRulesAndCatalog === 'function') loadTunerRulesAndCatalog();
 }
 
 async function resetBuiltinTunerPresets() {
-    if (!confirm('Восстановить 5 стандартных пресетов («Турбо / Ночь», «Производительность», «Баланс», «Игровой», «Тихий минимум»)? Пользовательские профили останутся на месте.')) return;
+    if (!confirm('Восстановить 5 стандартных пресетов? Пользовательские профили останутся на месте.')) return;
     const res = await api('/api/tuner/profiles', 'POST', { reset_builtins: true });
     if (res.ok) { _tunerProfiles = (await res.json()).profiles; _renderProfileSelectors(_tunerState.mode || 'off'); selectTunerProfile(_tunerCurProfileId); }
 }

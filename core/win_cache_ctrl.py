@@ -118,13 +118,9 @@ class WinCacheController:
         freed_24h, last_ev, hist = self._get_24h_stats()
         last_str = datetime.datetime.fromtimestamp(last_ev['ts']).strftime('%d.%m %H:%M:%S') if last_ev else 'Ещё не выполнялась'
         return {
-            'memory': mem,
-            'settings': st,
-            'freed_24h_mb': freed_24h,
-            'last_clean_fmt': last_str,
-            'last_event': last_ev,
-            'history': hist,
-            'qb_advisor': self.get_qb_memory_advisor(),
+            'memory': mem, 'settings': st, 'freed_24h_mb': freed_24h,
+            'last_clean_fmt': last_str, 'last_event': last_ev,
+            'history': hist, 'qb_advisor': self.get_qb_memory_advisor(),
         }
 
     def execute_clean(self, trigger_type='manual', details='', actor='system', override_flush=None):
@@ -185,7 +181,6 @@ class WinCacheController:
         if not IS_WINDOWS:
             return
         now = time.monotonic()
-        # Защита от дребезга при частых переключениях профилей (минимум 60с)
         if (now - self._last_profile_clean_ts) < 60.0:
             return
         mem = get_memory_breakdown()
