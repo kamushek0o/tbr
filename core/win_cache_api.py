@@ -3,6 +3,7 @@ import os
 import sys
 import ctypes
 import subprocess
+from utils.helpers import write_error_log
 
 IS_WINDOWS = (os.name == 'nt')
 
@@ -181,6 +182,7 @@ def request_uac_elevation():
     """Запрашивает окно Windows UAC и перезапускает текущий tbr с правами Администратора."""
     if not IS_WINDOWS:
         return False, "Доступно только на Windows"
+
     _, has_priv = check_admin_and_privilege(force=True)
     if has_priv:
         return False, "Приложение уже запущено с правами Администратора"
@@ -196,10 +198,50 @@ def request_uac_elevation():
         params = subprocess.list2cmdline([script] + clean_args)
         work_dir = os.path.dirname(script)
 
+    # Способ 1: Прямой WinAPI ShellExecuteW со строгой типизацией аргументов
     try:
-        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, work_dir, 1)
-        if int(rc) > 32:
+        from ctypes import wintypes
+        shell32 = ctypes.WinDLL('shell32', use_last_error=True)
+        shell32.ShellExecuteW.argtypes = [
+            wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+            wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.INT
+        ]
+        shell32.ShellExecuteW.restype = wintypes.HINSTANCE
+
+        hwnd = None
+        try:
+            hwnd = ctypes.windll.user32.GetForegroundWindow() or None
+        except Exception:
+            pass
+
+        rc = shell32.ShellExecuteW(hwnd, "runas", exe, params, work_dir, 1)
+        hinst = int(rc) if rc else 0
+        if hinst > 32:
             return True, "Окно UAC подтверждено. Перезапуск tbr от имени Администратора..."
-        return False, "Запрос прав Администратора отменён (UAC)"
+        if hinst in (5, 1223):
+            return False, "Запрос прав Администратора отклонён пользователем (UAC)"
     except Exception as e:
+        write_error_log("ShellExecuteW runas", e)
+
+    # Способ 2: Железобетонный фоллбэк через PowerShell Start-Process -Verb RunAs
+    try:
+        if getattr(sys, 'frozen', False):
+            ps_cmd = f'Start-Process -FilePath "{exe}" -ArgumentList {subprocess.list2cmdline(clean_args)} -Verb RunAs'
+        else:
+            ps_args = subprocess.list2cmdline([script] + clean_args)
+            ps_cmd = f'Start-Process -FilePath "{exe}" -ArgumentList \'{ps_args}\' -Verb RunAs'
+
+        res = subprocess.run(
+            ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', ps_cmd],
+            capture_output=True, text=True, cwd=work_dir,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        )
+        if res.returncode == 0:
+            return True, "Окно UAC подтверждено. Перезапуск tbr от имени Администратора..."
+        err_out = (res.stderr or res.stdout or "").strip()
+        if "0x800704C7" in err_out or "canceled" in err_out.lower():
+            return False, "Запрос прав Администратора отклонён пользователем (UAC)"
+        return False, f"Ошибка UAC: {err_out[:160] or f'code {res.returncode}'}"
+    except Exception as e:
+        write_error_log("PowerShell runas fallback", e)
         return False, f"Не удалось вызвать окно UAC: {e}"

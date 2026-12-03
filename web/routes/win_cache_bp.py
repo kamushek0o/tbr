@@ -50,5 +50,5 @@ def api_win_cache_elevate():
     ok, msg = request_uac_elevation()
     if ok:
         app_state_db.add_audit_event('system', 'Перезапуск с правами Администратора (UAC)', msg, actor='admin')
-        trigger_shutdown_and_exit(delay_sec=0.45)
+        trigger_shutdown_and_exit(delay_sec=0.8)
     return jsonify({'success': ok, 'message': msg}), (200 if ok else 400)
