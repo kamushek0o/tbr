@@ -37,6 +37,7 @@ DEFAULT_RM_CONFIG = {
     'show_tuner': True,
     'show_top5': True,
     'top_group_by': 'torrents', # torrents | trackers | tags
+    'top_period': 'all',        # all | 1d | 7d | 30d
     'block_order': DEFAULT_BLOCK_ORDER,
     'graph_mode': 'up_dl',
     'graph_height': 56,
@@ -107,6 +108,10 @@ def save_rm_config(patch):
     cur['font_val_size'] = max(9, min(20, int(cur.get('font_val_size', 11) or 11)))
     cur['font_small_size'] = max(7, min(16, int(cur.get('font_small_size', 9) or 9)))
     cur['poll_sec'] = max(1, min(10, int(cur.get('poll_sec', 2) or 2)))
+    if cur.get('top_period') not in ('all', '1d', '7d', '30d'):
+        cur['top_period'] = 'all'
+    if cur.get('top_group_by') not in ('torrents', 'trackers', 'tags'):
+        cur['top_group_by'] = 'torrents'
     if not isinstance(cur.get('block_order'), list) or not cur['block_order']:
         cur['block_order'] = list(DEFAULT_BLOCK_ORDER)
     cfg.set('Rainmeter_Config_JSON', json.dumps(cur, ensure_ascii=False))
@@ -172,6 +177,17 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
     disk_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('disk_bar_color'), (230, 126, 34)))
     top_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('top_bar_color'), (243, 156, 18)))
 
+    has_qb_st = bool(c.get('show_qb_status', True) and layout != 'compact')
+    finish_act = (
+        'FinishAction=[!SetOption MeterQbStatus Text "%1 (%2)"][!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]'
+        if has_qb_st else
+        'FinishAction=[!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]'
+    )
+    err_acts = [
+        'OnConnectErrorAction=[!SetOption MeterQbStatus Text "offline (Нет связи с tbr)"][!UpdateMeter MeterQbStatus][!Redraw]',
+        'OnDownloadErrorAction=[!SetOption MeterQbStatus Text "offline (Ошибка HTTP tbr)"][!UpdateMeter MeterQbStatus][!Redraw]',
+    ] if has_qb_st else []
+
     body = [
         "", "[Variables]",
         f"ServerURL={_normalize_rm_server_url(server_url)}", f"ApiToken={api_token}",
@@ -187,9 +203,8 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
         "Header=Authorization: Bearer #ApiToken#",
         "CodePage=65001", "UpdateRate=#PollSec#",
         "RegExp=(?s)(.*)", "StringIndex=1",
-        "FinishAction=[!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]",
-        'OnConnectErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Нет связи с tbr"][!UpdateMeter *][!Redraw]',
-        'OnDownloadErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Ошибка HTTP tbr"][!UpdateMeter *][!Redraw]',
+        finish_act,
+        *err_acts,
         "", "[StyleText]", "FontFace=#FontName#", f"FontSize={fs_val}", "FontColor=#TxtCol#", "AntiAlias=1",
     ]
 

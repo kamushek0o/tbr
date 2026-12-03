@@ -124,7 +124,23 @@
                 </div>
                 <div class="tuner-fields-row mb-6">
                     <div class="tuner-field grow-1"><span class="lbl-micro">Количество раздач (N): <b id="rm-top-n-lbl">5</b></span><input id="rm-top-n" type="range" min="3" max="10" value="5" oninput="onRmCfgChange()"></div>
-                    <div class="tuner-field grow-1"><span class="lbl-micro">Группировка</span><select id="rm-top-group" class="form-control" onchange="onRmCfgChange()"><option value="torrents">По раздачам</option><option value="trackers">По трекерам</option><option value="tags">По тегам</option></select></div>
+                    <div class="tuner-field grow-1">
+                        <span class="lbl-micro">Окно отсчёта</span>
+                        <select id="rm-top-period" class="form-control" onchange="onRmCfgChange()">
+                            <option value="all">За всё время</option>
+                            <option value="1d">За 24 часа</option>
+                            <option value="7d">За 7 дней</option>
+                            <option value="30d">За 30 дней</option>
+                        </select>
+                    </div>
+                    <div class="tuner-field grow-1">
+                        <span class="lbl-micro">Группировка</span>
+                        <select id="rm-top-group" class="form-control" onchange="onRmCfgChange()">
+                            <option value="torrents">По раздачам</option>
+                            <option value="trackers">По трекерам</option>
+                            <option value="tags">По тегам</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="tuner-fields-row align-end">
                     <div class="tuner-field"><span class="lbl-micro">Цвет баров</span><input id="rm-top-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#F39C12" oninput="onRmCfgChange()"></div>

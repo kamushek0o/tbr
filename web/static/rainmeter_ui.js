@@ -112,6 +112,7 @@ function _applyRmCfgToForm(c) {
     sv('rm-scale-top', c.scale_top || 'lin');
     sv('rm-top-n', c.top_n ?? 5);
     sv('rm-top-group', c.top_group_by || 'torrents');
+    sv('rm-top-period', c.top_period || 'all');
     sv('rm-top-col', c.top_bar_color || '#F39C12');
     sv('rm-top-th', c.top_bar_thickness ?? 3);
     sc('rm-show-other', c.show_other !== false);
@@ -195,6 +196,7 @@ function _collectRmCfg() {
         scale_top: gv('rm-scale-top') || 'lin',
         top_n: parseInt(gv('rm-top-n')) || 5,
         top_group_by: gv('rm-top-group') || 'torrents',
+        top_period: gv('rm-top-period') || 'all',
         top_bar_color: gv('rm-top-col') || '#F39C12',
         top_bar_thickness: parseInt(gv('rm-top-th')) || 3,
         show_other: gc('rm-show-other'),
@@ -208,6 +210,9 @@ function _collectRmCfg() {
         server_url: (gv('rm-server-url') || '').trim()
     };
 }
+
+let _rmPrevFetchTimer = null;
+let _rmPrevKey = '';
 
 function onRmCfgChange() {
     const setLbl = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
@@ -224,6 +229,27 @@ function onRmCfgChange() {
     setLbl('rm-top-n-lbl', `${document.getElementById('rm-top-n')?.value ?? 5}`);
     setLbl('rm-top-th-lbl', `${document.getElementById('rm-top-th')?.value ?? 3} px`);
     renderRainmeterPreview();
+    _syncLivePreviewPeriodIfChanged();
+}
+
+function _syncLivePreviewPeriodIfChanged() {
+    const per = document.getElementById('rm-top-period')?.value || 'all';
+    const grp = document.getElementById('rm-top-group')?.value || 'torrents';
+    const s24 = document.getElementById('rm-scale-24h')?.value || 'lin';
+    const stop = document.getElementById('rm-scale-top')?.value || 'lin';
+    const key = `${per}_${grp}_${s24}_${stop}`;
+    if (!_rmLiveSnap || key === _rmPrevKey) return;
+    _rmPrevKey = key;
+    clearTimeout(_rmPrevFetchTimer);
+    _rmPrevFetchTimer = setTimeout(async () => {
+        try {
+            const res = await api(`/api/widget/desktop?top_period=${encodeURIComponent(per)}&top_group_by=${encodeURIComponent(grp)}&scale_24h=${encodeURIComponent(s24)}&scale_top=${encodeURIComponent(stop)}`);
+            if (res.ok) {
+                _rmLiveSnap = await res.json();
+                renderRainmeterPreview();
+            }
+        } catch (e) {}
+    }, 180);
 }
 
 function applyRmThemePreset(name) {
@@ -294,21 +320,24 @@ function renderRainmeterPreview() {
         box.style.background = `rgba(${rgb.r},${rgb.g},${rgb.b},${op})`;
     }
 
+    const grpLbl = { trackers: 'по трекерам', tags: 'по тегам' }[c.top_group_by] || 'по раздачам';
+    const perLbl = { '1d': 'за день', '7d': 'за 7д', '30d': 'за 30д' }[c.top_period] || 'всего';
+
     const blocks = {
-        header: `<div class="row-between" style="margin-bottom:6px;"><b style="color:${c.accent_color}; font-size:${c.font_title_size}px;">⚡ tbr PRO</b><span style="font-size:${c.font_small_size}px; opacity:0.75;">🟢 OK</span></div>`,
-        speed_hist: `<div style="margin-bottom:6px;"><div class="row-between" style="margin-bottom:4px;"><b style="color:${c.graph_up_color}; font-size:${c.font_val_size}px;">UP: ${upVal} ${unitLbl}</b><span style="color:${c.graph_dl_color}; font-size:${c.font_val_size}px;">DL: ${dlVal} ${unitLbl}</span></div>` +
+        header: `<div class="row-between" style="margin-bottom:8px;"><b style="color:${c.accent_color}; font-size:${c.font_title_size}px;">⚡ tbr PRO</b><span style="font-size:${c.font_small_size}px; opacity:0.75;">🟢 OK</span></div>`,
+        speed_hist: `<div style="margin-bottom:8px;"><div class="row-between" style="margin-bottom:5px;"><b style="color:${c.graph_up_color}; font-size:${c.font_val_size}px;">UP: ${upVal} ${unitLbl}</b><span style="color:${c.graph_dl_color}; font-size:${c.font_val_size}px;">DL: ${dlVal} ${unitLbl}</span></div>` +
             (c.show_graph ? `<svg viewBox="0 0 260 ${c.graph_height}" preserveAspectRatio="none" style="width:100%; height:${c.graph_height}px; background:rgba(0,0,0,0.3); border-radius:4px;"><polygon points="0,${c.graph_height} 35,38 70,25 105,32 140,12 175,20 210,10 260,16 260,${c.graph_height}" fill="${c.graph_up_color}" fill-opacity="${(c.graph_opacity/100).toFixed(2)}"/><polyline fill="none" stroke="${c.graph_up_color}" stroke-width="2" points="0,${c.graph_height*0.7} 35,38 70,25 105,32 140,12 175,20 210,10 260,16"/></svg>` : '') + `</div>`,
-        bars_24h: c.show_24h_bars ? `<div style="margin-bottom:6px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:3px;">Отдача за 24ч (${c.scale_24h})</div><div style="display:flex; gap:2px; height:${c.graph_24h_height}px;">${Array.from({length:24}, (_, i) => `<div style="flex:1; height:100%; display:flex; align-items:flex-end; background:rgba(255,255,255,0.06);"><div style="width:100%; height:${20 + (i*17)%75}%; background:${c.graph_24h_color};"></div></div>`).join('')}</div></div>` : '',
-        gauges: `<div style="margin-bottom:6px;">` +
-            (c.show_channel_bar ? `<div style="font-size:${c.font_small_size}px; opacity:0.75;">Канал: ${s.channel_pct}%</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin:2px 0 5px;"><div style="height:100%; width:${s.channel_pct}%; background:${c.channel_bar_color};"></div></div>` : '') +
-            (c.show_disk ? `<div style="font-size:${c.font_small_size}px; color:${c.disk_bar_color};">Диск ${escapeHtml(s.disk_path)} ${s.disk_free_gb} GiB (${s.disk_used_pct}%)</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin:2px 0 5px;"><div style="height:100%; width:${s.disk_used_pct}%; background:${c.disk_bar_color};"></div></div>` : '') + `</div>`,
-        tuner: `<div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:6px;">Тюнер: ${escapeHtml(s.tuner_mode_name)} (${s.tuner_slots} слотов)</div>`,
-        top_n: c.show_top5 ? `<div style="margin-bottom:4px;"><div style="font-size:${c.font_small_size}px; color:${c.accent_color}; font-weight:700; margin-bottom:3px;">Топ-${c.top_n} (${c.top_group_by}, ${c.scale_top})</div>` +
+        bars_24h: c.show_24h_bars ? `<div style="margin-bottom:8px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:4px;">Отдача за 24ч (${c.scale_24h})</div><div style="display:flex; gap:2px; height:${c.graph_24h_height}px;">${Array.from({length:24}, (_, i) => `<div style="flex:1; height:100%; display:flex; align-items:flex-end; background:rgba(255,255,255,0.06);"><div style="width:100%; height:${20 + (i*17)%75}%; background:${c.graph_24h_color};"></div></div>`).join('')}</div></div>` : '',
+        gauges: `<div style="margin-bottom:8px;">` +
+            (c.show_channel_bar ? `<div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:3px;">Канал: ${s.channel_pct}%</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin-bottom:7px;"><div style="height:100%; width:${s.channel_pct}%; background:${c.channel_bar_color};"></div></div>` : '') +
+            (c.show_disk ? `<div style="font-size:${c.font_small_size}px; color:${c.disk_bar_color}; margin-bottom:3px;">Диск ${escapeHtml(s.disk_path)} ${s.disk_free_gb} GiB (${s.disk_used_pct}%)</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin-bottom:7px;"><div style="height:100%; width:${s.disk_used_pct}%; background:${c.disk_bar_color};"></div></div>` : '') + `</div>`,
+        tuner: `<div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:8px;">Тюнер: ${escapeHtml(s.tuner_mode_name)} (${s.tuner_slots} слотов)</div>`,
+        top_n: c.show_top5 ? `<div style="margin-bottom:6px;"><div style="font-size:${c.font_small_size}px; color:${c.accent_color}; font-weight:700; margin-bottom:6px;">Топ-${c.top_n} (${grpLbl}, ${perLbl} ${s.top_total_gb ?? 0} GiB)</div>` +
             Array.from({length: c.top_n}, (_, i) => {
                 const idx = i + 1, nm = s[`top${idx}_name`] || '-', gb = s[`top${idx}_gb`] || 0, pct = s[`top${idx}_pct`] || 0, norm = s[`top${idx}_norm`] || pct;
-                return `<div style="font-size:${c.font_small_size}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${idx}. ${escapeHtml(nm)} — ${gb}G (${pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); margin:2px 0 4px;"><div style="height:100%; width:${norm}%; background:${c.top_bar_color};"></div></div>`;
+                return `<div style="margin-bottom:7px;"><div style="font-size:${c.font_small_size}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:2px;">${idx}. ${escapeHtml(nm)} — ${gb}G (${pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); border-radius:1px;"><div style="height:100%; width:${norm}%; background:${c.top_bar_color};"></div></div></div>`;
             }).join('') +
-            (c.show_other ? `<div style="font-size:${c.font_small_size}px; opacity:0.75;">Остальные — ${s.other_gb}G (${s.other_pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); margin-top:2px;"><div style="height:100%; width:${s.other_norm || 30}%; background:#95a5a6;"></div></div>` : '') + `</div>` : ''
+            (c.show_other ? `<div style="margin-top:4px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:2px;">Остальные — ${s.other_gb}G (${s.other_pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); border-radius:1px;"><div style="height:100%; width:${s.other_norm || 30}%; background:#95a5a6;"></div></div></div>` : '') + `</div>` : ''
     };
 
     if (c.columns === 1) {

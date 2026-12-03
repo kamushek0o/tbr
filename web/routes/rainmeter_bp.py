@@ -3,7 +3,10 @@ import os
 import urllib.parse
 from flask import Blueprint, request, jsonify, Response, g
 from utils.config import cfg
-from core.desktop_snapshot import get_desktop_snapshot, format_desktop_kv
+from core.desktop_snapshot import (
+    get_desktop_snapshot, get_preview_snapshot,
+    invalidate_desktop_cache, format_desktop_kv
+)
 from core.profiles_db import profiles_db
 from core.rainmeter_fonts import list_available_fonts
 from core.rainmeter_presets import list_rm_presets, save_rm_preset, delete_rm_preset, get_rm_preset
@@ -47,7 +50,14 @@ def _resolve_server_url(cfg_obj, prefer_local=False):
 
 @rainmeter_bp.route('/api/widget/desktop')
 def api_widget_desktop():
-    snap = get_desktop_snapshot()
+    top_period = request.args.get('top_period')
+    top_group = request.args.get('top_group_by')
+    scale_24h = request.args.get('scale_24h')
+    scale_top = request.args.get('scale_top')
+    if any(x is not None for x in (top_period, top_group, scale_24h, scale_top)):
+        snap = get_preview_snapshot(top_group, top_period, scale_24h, scale_top)
+    else:
+        snap = get_desktop_snapshot()
     fmt = request.args.get('format', 'json').lower()
     if fmt in ('ini', 'kv', 'txt', 'text'):
         return Response(
@@ -78,6 +88,15 @@ def api_rainmeter_config():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
     d = request.get_json(silent=True) or {}
     saved = save_rm_config(d)
+    invalidate_desktop_cache()
+    get_preview_snapshot(
+        saved.get('top_group_by'), saved.get('top_period'),
+        saved.get('scale_24h'), saved.get('scale_top')
+    )
+    env = check_rainmeter_env()
+    if env.get('local_supported') and env.get('skin_installed'):
+        token, _ = _get_safe_viewer_token()
+        install_rainmeter_local(saved, _resolve_server_url(saved, prefer_local=True), token)
     return jsonify({'success': True, 'config': saved})
 
 
@@ -125,6 +144,11 @@ def api_rainmeter_install():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
     d = request.get_json(silent=True) or {}
     rm_cfg = save_rm_config(d) if d else get_saved_rm_config()
+    invalidate_desktop_cache()
+    get_preview_snapshot(
+        rm_cfg.get('top_group_by'), rm_cfg.get('top_period'),
+        rm_cfg.get('scale_24h'), rm_cfg.get('scale_top')
+    )
     token, _ = _get_safe_viewer_token()
     ok, msg = install_rainmeter_local(rm_cfg, _resolve_server_url(rm_cfg, prefer_local=True), token)
     if ok:
@@ -168,6 +192,11 @@ def api_rainmeter_presets_load():
     if not p:
         return jsonify({'success': False, 'error': 'Пресет не найден'}), 404
     saved = save_rm_config(p['config'])
+    invalidate_desktop_cache()
+    get_preview_snapshot(
+        saved.get('top_group_by'), saved.get('top_period'),
+        saved.get('scale_24h'), saved.get('scale_top')
+    )
     return jsonify({'success': True, 'config': saved})
 
 

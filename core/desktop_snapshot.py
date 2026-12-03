@@ -25,7 +25,7 @@ _SNAPSHOT = {
     'tuner_mode': 'off', 'tuner_mode_name': 'Выключен', 'tuner_slots': 0,
     'alert_level': 'ok', 'alert_text': 'Ожидание...',
     'h_max_gb': 0.0,
-    'top_group_by': 'torrents', 'top_total_gb': 0.0,
+    'top_group_by': 'torrents', 'top_period': 'all', 'top_total_gb': 0.0,
     'other_gb': 0.0, 'other_pct': 0.0, 'other_norm': 0.0,
     'updated_ts': 0,
 }
@@ -38,19 +38,36 @@ for _i in range(1, 11):
     _SNAPSHOT[f'top{_i}_norm'] = 0.0
 
 _HOURLY_CACHE_TS = 0.0
+_HOURLY_CACHE_KEY = ''
 _HOURLY_BUCKETS = [0.0] * 24
 _HOURLY_MAX_GB = 0.0
 _TOP10_CACHE_TS = 0.0
-_TOP10_CACHE_GRP = ''
+_TOP10_CACHE_KEY = ''
 _TOP10_CACHE_DATA = None
 
 
-def _refresh_24h_buckets_if_due():
-    global _HOURLY_CACHE_TS, _HOURLY_BUCKETS, _HOURLY_MAX_GB
+def invalidate_desktop_cache():
+    global _HOURLY_CACHE_TS, _HOURLY_CACHE_KEY, _TOP10_CACHE_TS, _TOP10_CACHE_KEY, _TOP10_CACHE_DATA
+    _HOURLY_CACHE_TS = 0.0
+    _HOURLY_CACHE_KEY = ''
+    _TOP10_CACHE_TS = 0.0
+    _TOP10_CACHE_KEY = ''
+    _TOP10_CACHE_DATA = None
+
+
+def _refresh_24h_buckets_if_due(scale_24h=None):
+    global _HOURLY_CACHE_TS, _HOURLY_CACHE_KEY, _HOURLY_BUCKETS, _HOURLY_MAX_GB
     now = time.time()
-    if (now - _HOURLY_CACHE_TS) < 30.0:
+    if scale_24h is None:
+        try:
+            scale_24h = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}').get('scale_24h', 'lin')
+        except Exception:
+            scale_24h = 'lin'
+    sc = 'log10' if scale_24h == 'log10' else 'lin'
+    if _HOURLY_CACHE_KEY == sc and (now - _HOURLY_CACHE_TS) < 30.0:
         return _HOURLY_BUCKETS, _HOURLY_MAX_GB
     _HOURLY_CACHE_TS = now
+    _HOURLY_CACHE_KEY = sc
     try:
         from core.summary_tracker import summary_tracker
         cur_hour_dt = datetime.datetime.fromtimestamp(now).replace(minute=0, second=0, microsecond=0)
@@ -75,11 +92,7 @@ def _refresh_24h_buckets_if_due():
             prev = r
         max_b = max(raw_bytes) if raw_bytes else 0.0
         _HOURLY_MAX_GB = round(max_b / (1024 ** 3), 2)
-        try:
-            rm_c = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}')
-        except Exception:
-            rm_c = {}
-        is_log = (rm_c.get('scale_24h') == 'log10')
+        is_log = (sc == 'log10')
         max_log = math.log10(1.0 + max_b) if max_b > 0 else 1.0
 
         buckets = []
@@ -96,20 +109,43 @@ def _refresh_24h_buckets_if_due():
     return _HOURLY_BUCKETS, _HOURLY_MAX_GB
 
 
-def _compute_top10_cached(live, group_by):
-    global _TOP10_CACHE_TS, _TOP10_CACHE_GRP, _TOP10_CACHE_DATA
+def _compute_top10_cached(live, group_by, period, scale_top=None):
+    global _TOP10_CACHE_TS, _TOP10_CACHE_KEY, _TOP10_CACHE_DATA
     now = time.time()
-    if _TOP10_CACHE_DATA is not None and _TOP10_CACHE_GRP == group_by and (now - _TOP10_CACHE_TS) < 30.0:
+    if scale_top is None:
+        try:
+            scale_top = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}').get('scale_top', 'lin')
+        except Exception:
+            scale_top = 'lin'
+    sc_top = 'log10' if scale_top == 'log10' else 'lin'
+    cache_key = f"{group_by}_{period}_{sc_top}"
+    if _TOP10_CACHE_DATA is not None and _TOP10_CACHE_KEY == cache_key and (now - _TOP10_CACHE_TS) < 30.0:
         return _TOP10_CACHE_DATA
 
     hidden = get_hidden_hashes(live) if live else set()
     vault_tags = set(get_vault_settings().get('tags') or [])
-    buckets = {}
 
-    for h, v in (live or {}).items():
-        if h.lower() in hidden:
+    deltas_map = None
+    if period in ('1d', '7d', '30d'):
+        try:
+            from core.summary_tracker import summary_tracker
+            days = {'1d': 1, '7d': 7, '30d': 30}.get(period, 1)
+            since_ts = now - (days * 86400)
+            deltas_map = summary_tracker.db.get_torrents_positive_deltas(since_ts)
+        except Exception:
+            deltas_map = None
+
+    buckets = {}
+    for raw_h, v in (live or {}).items():
+        hl = raw_h.lower()
+        if hl in hidden:
             continue
-        up = int(v.get('uploaded') or 0)
+
+        if deltas_map is not None:
+            up = int(deltas_map.get(hl, 0) or 0)
+        else:
+            up = int(v.get('uploaded') or 0)
+
         if up <= 0:
             continue
 
@@ -120,7 +156,8 @@ def _compute_top10_cached(live, group_by):
             t_list = [tg.strip() for tg in str(v.get('tags') or '').split(',') if tg.strip() and tg.strip().lower() not in vault_tags]
             key = t_list[0] if t_list else 'Без тега'
         else:
-            key = str(v.get('name') or h)
+            key = str(v.get('name') or hl)
+
         buckets[key] = buckets.get(key, 0) + up
 
     total_b = sum(buckets.values())
@@ -129,14 +166,10 @@ def _compute_top10_cached(live, group_by):
     rest_b = sum(x[1] for x in sorted_b[10:])
     max_val = top10[0][1] if top10 else 1.0
 
-    try:
-        rm_c = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}')
-    except Exception:
-        rm_c = {}
-    is_log = (rm_c.get('scale_top') == 'log10')
+    is_log = (sc_top == 'log10')
     max_log = math.log10(1.0 + max_val) if max_val > 0 else 1.0
 
-    res = {'top_total_gb': round(total_b / (1024 ** 3), 1)}
+    res = {'top_total_gb': round(total_b / (1024 ** 3), 1), 'top_period': period}
     for i in range(1, 11):
         if i - 1 < len(top10):
             nm, val = top10[i - 1]
@@ -158,12 +191,12 @@ def _compute_top10_cached(live, group_by):
     res['other_norm'] = round(min(100.0, max(2.0, other_norm)), 1) if rest_b > 0 else 0.0
 
     _TOP10_CACHE_TS = now
-    _TOP10_CACHE_GRP = group_by
+    _TOP10_CACHE_KEY = cache_key
     _TOP10_CACHE_DATA = res
     return res
 
 
-def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, top_group_by=None):
+def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, top_group_by=None, top_period=None):
     up_bps = int((tr or {}).get('up_info_speed') or 0)
     dl_bps = int((tr or {}).get('dl_info_speed') or 0)
     cap_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
@@ -191,9 +224,21 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
     else:
         qb_st, al_lvl, al_txt = 'online', 'ok', 'OK'
 
-    grp = top_group_by if top_group_by in ('torrents', 'trackers', 'tags') else _SNAPSHOT.get('top_group_by', 'torrents')
+    try:
+        rm_saved = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}')
+    except Exception:
+        rm_saved = {}
+
+    grp = top_group_by or rm_saved.get('top_group_by') or _SNAPSHOT.get('top_group_by', 'torrents')
+    if grp not in ('torrents', 'trackers', 'tags'):
+        grp = 'torrents'
+
+    per = top_period or rm_saved.get('top_period') or _SNAPSHOT.get('top_period', 'all')
+    if per not in ('1d', '7d', '30d', 'all'):
+        per = 'all'
+
     h_buckets, h_max_gb = _refresh_24h_buckets_if_due()
-    top_data = _compute_top10_cached(live, grp)
+    top_data = _compute_top10_cached(live, grp, per)
 
     up_mib = round(up_bps / (1024 * 1024), 2)
     dl_mib = round(dl_bps / (1024 * 1024), 2)
@@ -209,7 +254,7 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
         'disk_free_gb': free_gb, 'disk_total_gb': tot_gb, 'disk_free_pct': free_pct, 'disk_used_pct': used_pct,
         'tuner_mode': t_mode, 'tuner_mode_name': t_name.replace('=', '-'), 'tuner_slots': t_slots,
         'alert_level': al_lvl, 'alert_text': al_txt.replace('=', '-'),
-        'h_max_gb': h_max_gb, 'top_group_by': grp,
+        'h_max_gb': h_max_gb, 'top_group_by': grp, 'top_period': per,
         'updated_ts': int(time.time()),
     }
     for i in range(24):
@@ -223,6 +268,34 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
 def get_desktop_snapshot():
     with _LOCK:
         return dict(_SNAPSHOT)
+
+
+def get_preview_snapshot(top_group_by=None, top_period=None, scale_24h=None, scale_top=None):
+    """Пересчитывает Топ-N и 24ч бакеты под параметры конструктора (для живого превью и после сохранения)."""
+    snap = get_desktop_snapshot()
+    try:
+        from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
+        ip, port = detect_qbittorrent_port(cfg.config)
+        live = get_live_torrent_info(ip, port) if port else {}
+    except Exception:
+        live = {}
+
+    grp = top_group_by if top_group_by in ('torrents', 'trackers', 'tags') else snap.get('top_group_by', 'torrents')
+    per = top_period if top_period in ('all', '1d', '7d', '30d') else snap.get('top_period', 'all')
+
+    h_buckets, h_max_gb = _refresh_24h_buckets_if_due(scale_24h=scale_24h)
+    top_data = _compute_top10_cached(live, grp, per, scale_top=scale_top)
+
+    snap['h_max_gb'] = h_max_gb
+    snap['top_group_by'] = grp
+    snap['top_period'] = per
+    for i in range(24):
+        snap[f'h{i}'] = h_buckets[i]
+    snap.update(top_data)
+
+    with _LOCK:
+        _SNAPSHOT.update(snap)
+    return snap
 
 
 def format_desktop_kv(snap=None):
