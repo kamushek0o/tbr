@@ -5,6 +5,8 @@ from flask import Blueprint, request, jsonify, Response, g
 from utils.config import cfg
 from core.desktop_snapshot import get_desktop_snapshot, format_desktop_kv
 from core.profiles_db import profiles_db
+from core.rainmeter_fonts import list_available_fonts
+from core.rainmeter_presets import list_rm_presets, save_rm_preset, delete_rm_preset, get_rm_preset
 from core.rainmeter_env import (
     check_rainmeter_env, download_rainmeter_installer,
     launch_rainmeter_installer, ensure_skin_fonts
@@ -23,7 +25,6 @@ def _not_admin():
 
 
 def _get_safe_viewer_token():
-    """Возвращает read-only API-токен уровня viewer (при отсутствии создаёт профиль Rainmeter Viewer)."""
     profs = profiles_db.list_profiles()
     viewer = next((p for p in profs if p.get('role') == 'viewer' and p.get('api_token')), None)
     if viewer:
@@ -46,7 +47,6 @@ def _resolve_server_url(cfg_obj, prefer_local=False):
 
 @rainmeter_bp.route('/api/widget/desktop')
 def api_widget_desktop():
-    """Лёгкий эндпоинт для Rainmeter (format=ini|kv) и превью (JSON): читает строго из RAM."""
     snap = get_desktop_snapshot()
     fmt = request.args.get('format', 'json').lower()
     if fmt in ('ini', 'kv', 'txt', 'text'):
@@ -66,7 +66,9 @@ def api_rainmeter_status():
     return jsonify({
         'env': check_rainmeter_env(),
         'config': get_saved_rm_config(),
-        'viewer_profile_name': viewer_name
+        'viewer_profile_name': viewer_name,
+        'fonts': list_available_fonts(),
+        'presets': list_rm_presets()
     })
 
 
@@ -142,3 +144,37 @@ def api_rainmeter_download_rmskin():
         mimetype='application/octet-stream',
         headers={'Content-Disposition': f"attachment; filename*=UTF-8''{urllib.parse.quote(fname)}"}
     )
+
+
+@rainmeter_bp.route('/api/rainmeter/presets', methods=['GET', 'POST'])
+def api_rainmeter_presets():
+    if _not_admin():
+        return jsonify({'error': 'Только для Admin'}), 403
+    if request.method == 'GET':
+        return jsonify({'presets': list_rm_presets()})
+    d = request.get_json(silent=True) or {}
+    name = d.get('name', 'Пресет виджета')
+    cfg_data = d.get('config') or get_saved_rm_config()
+    pid = save_rm_preset(name, cfg_data)
+    return jsonify({'success': bool(pid), 'id': pid, 'presets': list_rm_presets()})
+
+
+@rainmeter_bp.route('/api/rainmeter/presets/load', methods=['POST'])
+def api_rainmeter_presets_load():
+    if _not_admin():
+        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
+    d = request.get_json(silent=True) or {}
+    p = get_rm_preset(d.get('id', 0))
+    if not p:
+        return jsonify({'success': False, 'error': 'Пресет не найден'}), 404
+    saved = save_rm_config(p['config'])
+    return jsonify({'success': True, 'config': saved})
+
+
+@rainmeter_bp.route('/api/rainmeter/presets/delete', methods=['POST'])
+def api_rainmeter_presets_delete():
+    if _not_admin():
+        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
+    d = request.get_json(silent=True) or {}
+    ok = delete_rm_preset(d.get('id', 0))
+    return jsonify({'success': ok, 'presets': list_rm_presets()})

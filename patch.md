@@ -1,189 +1,224 @@
-Пересобираем Rainmeter-модуль начисто по ТЗ — без Lua, без `#CURRENTCONFIGHEIGHT#`, без формульных `#...#` в `MaxValue` и с нормальной `?token=`-авторизацией без 302-редиректов.
+За дело, бро! Разворачиваем полную кастомизацию виджета Rainmeter уровня вкладки «Аналитика»: шрифты (18 штук с подкачкой Google Fonts), нативные двухцветные `LinearGradient`, логарифмическая шкала `log10` (рассчитываемая на бэкенде в Python без формул в скине), Топ-3..10 раздач, дирижёр порядка блоков с кнопками `↑`/`↓` и сохранение пресетов в `app_state.db`.
 
-### План
-1. `web/security.py` — поддержка read-only `?token=...` и `X-API-Token`; при переданном невалидном токене строгий HTTP `401` для `/api/*` без редиректа на `/login`.
-2. `core/desktop_snapshot.py` & `web/routes/rainmeter_bp.py` — плоский `format=ini` (`text/plain`), 30–60с кэш в RAM для `h0..h23` и Топ-5 (с вырезкой Private Vault), ключи `up_mib`/`dl_mib` (+ `up_mbs`/`dl_mbs`), ноль `None`/`null`/пропусков, принудительный `127.0.0.1` вместо `0.0.0.0` и `?format=ini&token=...` в URL.
-3. `core/rainmeter_templates.py` & `core/rainmeter_gen.py` — нативный `WebParser`: родитель `[MeasureWeb]` (`RegExp=(?s)(.*)`, `StringIndex=1`), дочерние меры с короткой регуляркой `(?m)^ключ=([^\r\n]*)` и `StringIndex=1`/`StringIndex2=1`, готовые числовые `MaxValue` без формул, точный расчёт `Y` и высоты `skin_h` на стороне Python (виджет никогда не растёт и не разъезжается), `ClipString=1` на длинных названиях, запись `.ini` в `utf-8-sig` (UTF-8 with BOM).
-4. `core/rainmeter_env.py` — последовательный `!RefreshApp` → пауза `0.3s` → `!ActivateConfig "tbrPRO" "tbrPRO.ini"`, чтобы активация не обгоняла обновление списка скинов.
+### План работ
+1. **Безопасность и хранение пресетов (`web/security.py`, `core/rainmeter_presets.py`, `core/rainmeter_fonts.py`):**
+   * Принимаем read-only `?token=...` и `X-API-Token` без редиректов на HTML (строгий 401 для `/api/*`).
+   * Создаём модуль `core/rainmeter_presets.py` с CRUD пресетов в `app_state.db`.
+   * Модуль `core/rainmeter_fonts.py` с каталогом на 18 шрифтов (системные, Comic Sans, Trebuchet, Impact, Georgia, Google Fonts) и кэшированием `.ttf`.
+2. **Математика и RAM-срез (`core/desktop_snapshot.py`, `core/rainmeter_env.py`):**
+   * Расширяем срез до 10 слотов (`top1..top10` + `other`), отдаём чистые `up_mib`/`dl_mib`/`up_mbps`/`dl_mbps` и форматированные скорости под выбранную точность (0, 1, 2 знака).
+   * Вычисляем логарифмическую нормализацию `log10` (0..100) прямо в Python для 24ч столбиков и Топ-N.
+   * В `core/rainmeter_env.py` делаем задержку 0.35с между `!RefreshApp` и `!ActivateConfig`.
+3. **Генератор скина и шаблоны (`core/rainmeter_templates.py`, `core/rainmeter_gen.py`):**
+   * Нативный `WebParser`: родитель без RegExp, дочерние меры с простым `(?m)^ключ=([^\r\n]*)`, готовые числовые `MaxValue`.
+   * Нативные градиенты Rainmeter Shape (`Fill LinearGradient ...`).
+   * Динамический расчёт X/Y для 1-колоночной и 2-колоночной сетки (240–600 px) по пользовательскому списку порядка блоков.
+4. **Маршруты, UI и превью (`web/routes/rainmeter_bp.py`, `web/templates/partials/tab_rainmeter.html`, `web/static/rainmeter_ui.js`, `v`):**
+   * Роуты пресетов и докачки шрифтов; полный интерфейс с 1-клик темами, ползунками градиентов, порядком блоков и живым Live Preview.
 
 ---
 
-#### `web/security.py`
+#### `core/rainmeter_fonts.py`
 ```python
-# web/security.py
+# core/rainmeter_fonts.py
 import os
-import re
-import hmac
-import secrets
-import ipaddress
-import urllib.parse
-from flask import request, jsonify, redirect, session, g
-from utils.helpers import LOG_FOLDER
-from core.summary_tracker import AUTO_FOLDER, MANUAL_FOLDER
-from core.profiles_db import profiles_db
-from core.sessions import sessions_mgr
+import urllib.request
+from utils.helpers import APP_DATA_DIR, write_error_log
 
-HASH_RE = re.compile(r'^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$')
+FONTS_CACHE_DIR = os.path.join(APP_DATA_DIR, "fonts_cache")
+os.makedirs(FONTS_CACHE_DIR, exist_ok=True)
 
-_VIEWER_BLOCKED_GET_PREFIXES = ('/api/settings', '/api/automation', '/api/logs', '/api/profiles', '/api/network', '/api/doctor', '/api/vault')
-_PUBLIC_ASSET_PATHS = ('/favicon.ico', '/manifest.json', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png')
-
-
-def check_rate_limit(ip, bucket='login'):
-    return sessions_mgr.check_rate_limit(ip, bucket=bucket)
-
-
-def record_failed_login(ip, bucket='login'):
-    sessions_mgr.record_failure(ip, bucket=bucket)
-
-
-def _is_trusted_proxy_ip(ip_str):
-    s = str(ip_str or '').strip()
-    if s in ('127.0.0.1', '::1'):
-        return True
-    try:
-        obj = ipaddress.ip_address(s)
-        return obj.is_loopback or obj.is_private
-    except ValueError:
-        return False
+AVAILABLE_FONTS_CATALOG = [
+    {'name': 'Segoe UI', 'label': 'Segoe UI (System)', 'web': False, 'files': ('seguisb.ttf', 'segoeui.ttf')},
+    {'name': 'Arial', 'label': 'Arial', 'web': False, 'files': ('arial.ttf', 'arialbd.ttf')},
+    {'name': 'Verdana', 'label': 'Verdana', 'web': False, 'files': ('verdana.ttf', 'verdanab.ttf')},
+    {'name': 'Tahoma', 'label': 'Tahoma', 'web': False, 'files': ('tahoma.ttf', 'tahomabd.ttf')},
+    {'name': 'Trebuchet MS', 'label': 'Trebuchet MS', 'web': False, 'files': ('trebuc.ttf', 'trebucbd.ttf')},
+    {'name': 'Impact', 'label': 'Impact', 'web': False, 'files': ('impact.ttf',)},
+    {'name': 'Georgia', 'label': 'Georgia', 'web': False, 'files': ('georgia.ttf', 'georgiab.ttf')},
+    {'name': 'Times New Roman', 'label': 'Times New Roman', 'web': False, 'files': ('times.ttf', 'timesbd.ttf')},
+    {'name': 'Comic Sans MS', 'label': 'Comic Sans MS', 'web': False, 'files': ('comic.ttf', 'comicbd.ttf')},
+    {'name': 'Consolas', 'label': 'Consolas (Mono)', 'web': False, 'files': ('consola.ttf', 'consolab.ttf')},
+    {'name': 'Courier New', 'label': 'Courier New', 'web': False, 'files': ('cour.ttf', 'courbd.ttf')},
+    {'name': 'Inter', 'label': 'Inter (Google)', 'web': True, 'file': 'Inter.ttf', 'url': 'https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf'},
+    {'name': 'Roboto', 'label': 'Roboto (Google)', 'web': True, 'file': 'Roboto.ttf', 'url': 'https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf'},
+    {'name': 'Open Sans', 'label': 'Open Sans (Google)', 'web': True, 'file': 'OpenSans.ttf', 'url': 'https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans%5Bwdth%2Cwght%5D.ttf'},
+    {'name': 'Montserrat', 'label': 'Montserrat (Google)', 'web': True, 'file': 'Montserrat.ttf', 'url': 'https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf'},
+    {'name': 'JetBrains Mono', 'label': 'JetBrains Mono (Google)', 'web': True, 'file': 'JetBrainsMono.ttf', 'url': 'https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf'},
+    {'name': 'Fira Code', 'label': 'Fira Code (Google)', 'web': True, 'file': 'FiraCode.ttf', 'url': 'https://raw.githubusercontent.com/google/fonts/main/ofl/firacode/FiraCode%5Bwght%5D.ttf'},
+    {'name': 'Ubuntu', 'label': 'Ubuntu (Google)', 'web': True, 'file': 'Ubuntu.ttf', 'url': 'https://raw.githubusercontent.com/google/fonts/main/ofl/ubuntu/Ubuntu-Regular.ttf'},
+]
 
 
-def get_client_ip():
-    """Защита от спуфинга X-Forwarded-For: доверяем прокси-заголовку только если remote_addr — локальный/доверенный прокси."""
-    remote = (request.remote_addr or '127.0.0.1').strip()
-    if _is_trusted_proxy_ip(remote):
-        fwd = (request.headers.get('X-Forwarded-For') or request.headers.get('X-Real-IP') or '').split(',')[0].strip()
-        if fwd:
-            return fwd
-    return remote
+def list_available_fonts():
+    return AVAILABLE_FONTS_CATALOG
 
 
-def get_csrf_token():
-    if 'csrf_token' not in session:
-        session['csrf_token'] = secrets.token_hex(32)
-    return session['csrf_token']
-
-
-def is_allowed_qb_ip(ip_str):
-    s = (ip_str or '').strip().lower()
-    if s in ('', 'localhost'):
-        return True
-    try:
-        ip_obj = ipaddress.ip_address(s)
-        return ip_obj.is_loopback or ip_obj.is_private or (ip_obj in ipaddress.ip_network('100.64.0.0/10'))
-    except ValueError:
-        return False
-
-
-def resolve_log_path(filename):
-    if not filename or not isinstance(filename, str):
+def _download_google_font(font_meta):
+    url = font_meta.get('url')
+    fname = font_meta.get('file') or f"{font_meta['name']}.ttf"
+    if not url:
         return None
-    clean = os.path.basename(filename.replace('\\', '/'))
-    for directory in (LOG_FOLDER, AUTO_FOLDER, MANUAL_FOLDER):
-        try:
-            norm_dir = os.path.abspath(directory)
-            full_path = os.path.abspath(os.path.join(norm_dir, clean))
-            if os.path.commonpath([norm_dir, full_path]) == norm_dir and os.path.isfile(full_path):
-                return full_path
-        except ValueError:
-            continue
+    dst = os.path.join(FONTS_CACHE_DIR, fname)
+    if os.path.isfile(dst) and os.path.getsize(dst) > 1024:
+        with open(dst, 'rb') as f:
+            return fname, f.read()
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'tbr-pro-fonts/4.4'})
+        with urllib.request.urlopen(req, timeout=12.0) as resp:
+            data = resp.read()
+            if len(data) > 1024:
+                with open(dst, 'wb') as f:
+                    f.write(data)
+                return fname, data
+    except Exception as e:
+        write_error_log(f"download font {font_meta['name']}", e)
     return None
 
 
-def _resolve_request_profile(is_exposed):
-    ip = get_client_ip()
-    auth_hdr = request.headers.get('Authorization', '').strip()
-    token = (
-        auth_hdr[7:].strip() if auth_hdr.lower().startswith('bearer ')
-        else (request.headers.get('X-Auth-Token') or request.headers.get('X-API-Token') or request.args.get('token') or '').strip()
-    )
-    if token:
-        if not sessions_mgr.check_rate_limit(ip, bucket='api_token'):
-            return None, True
-        prof = profiles_db.authenticate_api_token(token)
-        if prof:
-            sessions_mgr.clear_failures(ip, bucket='api_token')
-            return prof, True
-        sessions_mgr.record_failure(ip, bucket='api_token')
-        return None, True
+def collect_font_bytes(font_name):
+    meta = next((f for f in AVAILABLE_FONTS_CATALOG if f['name'].lower() == str(font_name).lower()), None)
+    if not meta:
+        meta = AVAILABLE_FONTS_CATALOG[0]
 
-    pid = session.get('profile_id')
-    if pid and session.get('authenticated'):
-        sid = session.get('sid')
-        if sid:
-            if not sessions_mgr.validate_and_touch(sid):
-                session.clear()
-                return None, False
-        else:
-            session['sid'] = sessions_mgr.create_session(pid, ip, request.headers.get('User-Agent', ''))
-        prof = profiles_db.get_by_id(pid)
-        if prof:
-            return prof, False
+    cached_f = os.path.join(FONTS_CACHE_DIR, meta.get('file', f"{meta['name']}.ttf"))
+    if os.path.isfile(cached_f):
+        try:
+            with open(cached_f, 'rb') as f:
+                return os.path.basename(cached_f), f.read()
+        except Exception:
+            pass
 
-    if not is_exposed:
-        return profiles_db.get_default_admin(), False
+    if meta.get('web'):
+        res = _download_google_font(meta)
+        if res:
+            return res
 
-    return None, False
+    if os.name == 'nt':
+        fonts_dir = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts')
+        for fname in meta.get('files', ()):
+            fp = os.path.join(fonts_dir, fname)
+            if os.path.isfile(fp):
+                try:
+                    with open(fp, 'rb') as f:
+                        return fname, f.read()
+                except Exception:
+                    pass
+    return None, None
 
 
-def register_security(app):
-    @app.before_request
-    def security_middleware():
-        if request.path.startswith('/static/') or request.path in _PUBLIC_ASSET_PATHS:
+def ensure_skin_fonts(skin_dir, font_name='Segoe UI'):
+    if not skin_dir:
+        return False, 'Папка скина не определена'
+    fonts_dir = os.path.join(skin_dir, '@Resources', 'Fonts')
+    os.makedirs(fonts_dir, exist_ok=True)
+    fname, raw = collect_font_bytes(font_name)
+    if not fname or not raw:
+        return True, 'Используется системный шрифт'
+    dst = os.path.join(fonts_dir, fname)
+    tmp = dst + '.tmp'
+    with open(tmp, 'wb') as f:
+        f.write(raw)
+    os.replace(tmp, dst)
+    return True, f'Шрифт {fname} готов в @Resources\\Fonts'
+```
+
+#### `core/rainmeter_presets.py`
+```python
+# core/rainmeter_presets.py
+import json
+import time
+from core.app_state_db import app_state_db
+from utils.helpers import write_error_log
+
+
+def _ensure_table():
+    with app_state_db._lock:
+        try:
+            with app_state_db._get_conn() as conn:
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS rainmeter_presets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name TEXT NOT NULL,
+                        config_json TEXT NOT NULL,
+                        created_at REAL NOT NULL
+                    )
+                """)
+                conn.commit()
+        except Exception as e:
+            write_error_log("rainmeter_presets init", e)
+
+
+_ensure_table()
+
+
+def list_rm_presets():
+    with app_state_db._lock:
+        try:
+            with app_state_db._get_conn() as conn:
+                rows = conn.execute("SELECT id, name, config_json, created_at FROM rainmeter_presets ORDER BY id DESC").fetchall()
+                out = []
+                for r in rows:
+                    try:
+                        cfg_d = json.loads(r['config_json'] or '{}')
+                    except Exception:
+                        cfg_d = {}
+                    out.append({
+                        'id': r['id'],
+                        'name': r['name'],
+                        'config': cfg_d,
+                        'created_at': r['created_at']
+                    })
+                return out
+        except Exception:
+            return []
+
+
+def save_rm_preset(name, config_dict):
+    clean_name = str(name or 'Пресет').strip()[:48] or 'Пресет'
+    cfg_json = json.dumps(config_dict or {}, ensure_ascii=False)
+    now = time.time()
+    with app_state_db._lock:
+        try:
+            with app_state_db._get_conn() as conn:
+                cur = conn.execute(
+                    "INSERT INTO rainmeter_presets (name, config_json, created_at) VALUES (?, ?, ?)",
+                    (clean_name, cfg_json, now)
+                )
+                conn.commit()
+                return cur.lastrowid
+        except Exception as e:
+            write_error_log("save_rm_preset", e)
             return None
 
-        if request.path.startswith('/invite/') or request.path == '/api/auth/exchange':
-            return None
 
-        is_exposed = app.config.get('IS_EXPOSED', False)
-        prof, used_bearer = _resolve_request_profile(is_exposed)
-        g.profile = prof
-        g.role = prof['role'] if prof else None
+def delete_rm_preset(preset_id):
+    with app_state_db._lock:
+        try:
+            with app_state_db._get_conn() as conn:
+                conn.execute("DELETE FROM rainmeter_presets WHERE id = ?", (int(preset_id),))
+                conn.commit()
+                return True
+        except Exception:
+            return False
 
-        if request.path in ('/login', '/logout'):
-            if request.method == 'POST' and request.path == '/login':
-                expected_token = session.get('csrf_token')
-                sent_token = request.form.get('csrf_token')
-                if not (expected_token and sent_token and hmac.compare_digest(str(expected_token), str(sent_token))):
-                    return jsonify({'error': 'CSRF ошибка'}), 403
-            return None
 
-        if (is_exposed or used_bearer) and not prof:
-            if request.path.startswith('/api/'):
-                return jsonify({'error': 'Требуется авторизация'}), 401
-            return redirect('/login')
-
-        if g.role == 'viewer':
-            if request.path == '/api/profile/password' and request.method == 'POST':
-                pass
-            elif request.method in ('POST', 'PUT', 'DELETE', 'PATCH'):
-                return jsonify({'error': 'Недостаточно прав (режим Viewer — только чтение)'}), 403
-            elif any(request.path.startswith(p) for p in _VIEWER_BLOCKED_GET_PREFIXES):
-                return jsonify({'error': 'Доступ закрыт для роли Viewer'}), 403
-
-        if request.method == 'POST' and not used_bearer:
-            expected_token = session.get('csrf_token')
-            sent_token = request.headers.get('X-CSRF-Token') or request.form.get('csrf_token')
-            origin = request.headers.get('Origin') or request.headers.get('Referer')
-            allowed_hosts = {request.host}
-            for hdr in ('X-Forwarded-Host', 'X-Original-Host'):
-                if request.headers.get(hdr):
-                    allowed_hosts.add(request.headers.get(hdr).split(',')[0].strip())
-
-            origin_ok = True
-            if origin:
-                parsed = urllib.parse.urlparse(origin)
-                if parsed.netloc and parsed.netloc not in allowed_hosts:
-                    origin_ok = False
-
-            token_ok = bool(expected_token and sent_token and hmac.compare_digest(str(expected_token), str(sent_token)))
-            if not token_ok or not origin_ok:
-                return jsonify({'error': 'CSRF проверка не пройдена. Обновите страницу.'}), 403
+def get_rm_preset(preset_id):
+    with app_state_db._lock:
+        try:
+            with app_state_db._get_conn() as conn:
+                row = conn.execute("SELECT id, name, config_json FROM rainmeter_presets WHERE id = ?", (int(preset_id),)).fetchone()
+                if row:
+                    return {'id': row['id'], 'name': row['name'], 'config': json.loads(row['config_json'] or '{}')}
+        except Exception:
+            pass
+    return None
 ```
 
 #### `core/desktop_snapshot.py`
 ```python
 # core/desktop_snapshot.py
+import math
 import time
 import datetime
 import threading
@@ -210,29 +245,29 @@ _SNAPSHOT = {
     'alert_level': 'ok', 'alert_text': 'Ожидание...',
     'h_max_gb': 0.0,
     'top_group_by': 'torrents', 'top_total_gb': 0.0,
-    'other_gb': 0.0, 'other_pct': 0.0,
+    'other_gb': 0.0, 'other_pct': 0.0, 'other_norm': 0.0,
     'updated_ts': 0,
 }
 for _i in range(24):
     _SNAPSHOT[f'h{_i}'] = 0.0
-for _i in range(1, 6):
+for _i in range(1, 11):
     _SNAPSHOT[f'top{_i}_name'] = '-'
     _SNAPSHOT[f'top{_i}_gb'] = 0.0
     _SNAPSHOT[f'top{_i}_pct'] = 0.0
+    _SNAPSHOT[f'top{_i}_norm'] = 0.0
 
 _HOURLY_CACHE_TS = 0.0
 _HOURLY_BUCKETS = [0.0] * 24
 _HOURLY_MAX_GB = 0.0
-
-_TOP5_CACHE_TS = 0.0
-_TOP5_CACHE_GRP = ''
-_TOP5_CACHE_DATA = None
+_TOP10_CACHE_TS = 0.0
+_TOP10_CACHE_GRP = ''
+_TOP10_CACHE_DATA = None
 
 
 def _refresh_24h_buckets_if_due():
     global _HOURLY_CACHE_TS, _HOURLY_BUCKETS, _HOURLY_MAX_GB
     now = time.time()
-    if (now - _HOURLY_CACHE_TS) < 60.0:
+    if (now - _HOURLY_CACHE_TS) < 30.0:
         return _HOURLY_BUCKETS, _HOURLY_MAX_GB
     _HOURLY_CACHE_TS = now
     try:
@@ -259,17 +294,32 @@ def _refresh_24h_buckets_if_due():
             prev = r
         max_b = max(raw_bytes) if raw_bytes else 0.0
         _HOURLY_MAX_GB = round(max_b / (1024 ** 3), 2)
-        _HOURLY_BUCKETS = [round((b / max_b) * 100.0, 1) if max_b > 0 else 0.0 for b in raw_bytes]
+        try:
+            rm_c = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}')
+        except Exception:
+            rm_c = {}
+        is_log = (rm_c.get('scale_24h') == 'log10')
+        max_log = math.log10(1.0 + max_b) if max_b > 0 else 1.0
+
+        buckets = []
+        for b in raw_bytes:
+            if max_b <= 0:
+                buckets.append(0.0)
+            elif is_log:
+                buckets.append(round((math.log10(1.0 + max(0.0, b)) / max_log) * 100.0, 1))
+            else:
+                buckets.append(round((b / max_b) * 100.0, 1))
+        _HOURLY_BUCKETS = buckets
     except Exception:
         pass
     return _HOURLY_BUCKETS, _HOURLY_MAX_GB
 
 
-def _compute_top5_cached(live, group_by):
-    global _TOP5_CACHE_TS, _TOP5_CACHE_GRP, _TOP5_CACHE_DATA
+def _compute_top10_cached(live, group_by):
+    global _TOP10_CACHE_TS, _TOP10_CACHE_GRP, _TOP10_CACHE_DATA
     now = time.time()
-    if _TOP5_CACHE_DATA is not None and _TOP5_CACHE_GRP == group_by and (now - _TOP5_CACHE_TS) < 30.0:
-        return _TOP5_CACHE_DATA
+    if _TOP10_CACHE_DATA is not None and _TOP10_CACHE_GRP == group_by and (now - _TOP10_CACHE_TS) < 30.0:
+        return _TOP10_CACHE_DATA
 
     hidden = get_hidden_hashes(live) if live else set()
     vault_tags = set(get_vault_settings().get('tags') or [])
@@ -290,33 +340,45 @@ def _compute_top5_cached(live, group_by):
             key = t_list[0] if t_list else 'Без тега'
         else:
             key = str(v.get('name') or h)
-
         buckets[key] = buckets.get(key, 0) + up
 
     total_b = sum(buckets.values())
     sorted_b = sorted(buckets.items(), key=lambda x: x[1], reverse=True)
-    top5 = sorted_b[:5]
-    rest_b = sum(x[1] for x in sorted_b[5:])
+    top10 = sorted_b[:10]
+    rest_b = sum(x[1] for x in sorted_b[10:])
+    max_val = top10[0][1] if top10 else 1.0
+
+    try:
+        rm_c = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}')
+    except Exception:
+        rm_c = {}
+    is_log = (rm_c.get('scale_top') == 'log10')
+    max_log = math.log10(1.0 + max_val) if max_val > 0 else 1.0
 
     res = {'top_total_gb': round(total_b / (1024 ** 3), 1)}
-    for i in range(1, 6):
-        if i - 1 < len(top5):
-            nm, val = top5[i - 1]
+    for i in range(1, 11):
+        if i - 1 < len(top10):
+            nm, val = top10[i - 1]
             clean_nm = str(nm).replace('\r', ' ').replace('\n', ' ').replace('=', '-').replace('"', "'").strip()[:34]
             res[f'top{i}_name'] = clean_nm or '-'
             res[f'top{i}_gb'] = round(val / (1024 ** 3), 1)
             res[f'top{i}_pct'] = round((val / total_b) * 100.0, 1) if total_b > 0 else 0.0
+            norm = (math.log10(1.0 + val) / max_log * 100.0) if is_log else ((val / max_val) * 100.0)
+            res[f'top{i}_norm'] = round(min(100.0, max(2.0, norm)), 1)
         else:
             res[f'top{i}_name'] = '-'
             res[f'top{i}_gb'] = 0.0
             res[f'top{i}_pct'] = 0.0
+            res[f'top{i}_norm'] = 0.0
 
     res['other_gb'] = round(rest_b / (1024 ** 3), 1)
     res['other_pct'] = round((rest_b / total_b) * 100.0, 1) if total_b > 0 else 0.0
+    other_norm = (math.log10(1.0 + rest_b) / max_log * 100.0) if is_log else ((rest_b / max_val) * 100.0)
+    res['other_norm'] = round(min(100.0, max(2.0, other_norm)), 1) if rest_b > 0 else 0.0
 
-    _TOP5_CACHE_TS = now
-    _TOP5_CACHE_GRP = group_by
-    _TOP5_CACHE_DATA = res
+    _TOP10_CACHE_TS = now
+    _TOP10_CACHE_GRP = group_by
+    _TOP10_CACHE_DATA = res
     return res
 
 
@@ -350,7 +412,7 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
 
     grp = top_group_by if top_group_by in ('torrents', 'trackers', 'tags') else _SNAPSHOT.get('top_group_by', 'torrents')
     h_buckets, h_max_gb = _refresh_24h_buckets_if_due()
-    top_data = _compute_top5_cached(live, grp)
+    top_data = _compute_top10_cached(live, grp)
 
     up_mib = round(up_bps / (1024 * 1024), 2)
     dl_mib = round(dl_bps / (1024 * 1024), 2)
@@ -358,7 +420,7 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
     snap = {
         'qb_status': qb_st, 'qb_port': int(port or 0),
         'up_mib': up_mib, 'dl_mib': dl_mib,
-        'up_mbs': up_mib, 'dl_mbs': dl_mib,
+        'up_mbs': round(up_bps / 1_000_000.0, 2), 'dl_mbs': round(dl_bps / 1_000_000.0, 2),
         'up_mbps': round((up_bps * 8) / 1_000_000.0, 1), 'dl_mbps': round((dl_bps * 8) / 1_000_000.0, 1),
         'channel_cap_mbps': cap_mbps, 'channel_cap_mbs': cap_mbs,
         'channel_pct': round(float((tel or {}).get('channel_pct') or 0.0), 1),
@@ -398,6 +460,544 @@ def format_desktop_kv(snap=None):
     return "\n".join(lines) + "\n"
 ```
 
+#### `core/rainmeter_templates.py`
+```python
+# core/rainmeter_templates.py
+
+
+def wp_child(name, key, default_val='0.0', max_val=None):
+    lines = [
+        f"[{name}]", "Measure=Plugin", "Plugin=WebParser", "URL=[MeasureWeb]",
+        f"RegExp=(?m)^{key}=([^\\r\\n]*)", "StringIndex=1", "StringIndex2=1",
+        f'Substitute="":"{default_val}"', "Group=DesktopData",
+    ]
+    if max_val is not None:
+        lines += ["MinValue=0", f"MaxValue={max_val}"]
+    return lines
+
+
+def build_header_block(c, layout, skin_w, pad, y, fs_title, fs_small, app_version):
+    lines = [
+        "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", f"Y={y}",
+        f"Text=tbr PRO v{app_version}", "FontColor=#AccCol#", f"FontSize={fs_title}", "FontWeight=800",
+        'LeftMouseUpAction=["#ServerURL#"]',
+    ]
+    if c.get('show_qb_status', True) and layout != 'compact':
+        lines += (
+            wp_child("MeasureQbStatus", "qb_status", "waiting")
+            + wp_child("MeasureAlertText", "alert_text", "Ожидание...")
+            + [
+                "[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText",
+                "MeasureName=MeasureQbStatus", "MeasureName2=MeasureAlertText",
+                f"X=({skin_w}-#Pad#)", f"Y={y}", "StringAlign=Right",
+                "Text=%1 (%2)", "FontColor=#MutCol#", f"FontSize={fs_small}",
+            ]
+        )
+    y += fs_title + 8
+    return lines, y
+
+
+def build_speed_hist_block(c, skin_w, pad, y, fs_val, fs_small, cap_def, sp_key, unit_lbl, up_rgb, dl_rgb):
+    max_num = max(0.1, float(cap_def or 100.0))
+    plot_w = skin_w - pad * 2
+    gh = int(c.get('graph_height', 56))
+
+    lines = (
+        wp_child("MeasureUp", f"up_{sp_key}", "0.0", max_val=max_num)
+        + wp_child("MeasureDl", f"dl_{sp_key}", "0.0", max_val=max_num)
+    )
+    if c.get('show_speed', True):
+        lines += [
+            "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureUp",
+            "X=#Pad#", f"Y={y}", f"Text=UP: %1 {unit_lbl}", f"FontColor={up_rgb},255", f"FontSize={fs_val}", "FontWeight=700",
+            "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureDl",
+            f"X=({skin_w}-#Pad#)", f"Y={y}", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={dl_rgb},255", f"FontSize={fs_val}",
+        ]
+        y += fs_val + 7
+
+    if c.get('show_graph', True):
+        lines += [
+            "[MeterGraphBg]", "Meter=Shape", "X=#Pad#", f"Y={y}",
+            f"Shape=Rectangle 0,0,{plot_w},#GraphH#,4 | Fill Color 0,0,0,75 | StrokeWidth 0"
+        ]
+        if c.get('graph_grid', True):
+            lines += [
+                f"Shape2=Line 0,(#GraphH#*0.25),{plot_w},(#GraphH#*0.25) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+                f"Shape3=Line 0,(#GraphH#*0.50),{plot_w},(#GraphH#*0.50) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+                f"Shape4=Line 0,(#GraphH#*0.75),{plot_w},(#GraphH#*0.75) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+            ]
+        lines += ["[MeterGraph]", "Meter=Histogram", "MeasureName=MeasureUp"]
+        if c.get('graph_mode', 'up_dl') == 'up_dl':
+            lines += ["MeasureName2=MeasureDl", "SecondaryColor=#DlGraphCol#", "BothColor=#BothGraphCol#"]
+        lines += ["X=#Pad#", f"Y={y}", f"W={plot_w}", "H=#GraphH#", "AutoScale=0", "PrimaryColor=#UpGraphCol#", "AntiAlias=1"]
+        y += gh + 8
+
+    return lines, y
+
+
+def build_bars_24h_block(c, skin_w, pad, y, fs_small):
+    if not c.get('show_24h_bars', True):
+        return [], y
+    plot_w = skin_w - pad * 2
+    slot_w = max(6, plot_w // 24)
+    bar_w = max(4, slot_w - 2)
+    h24 = int(c.get('graph_24h_height', 40))
+    sc_lbl = ' (log)' if c.get('scale_24h') == 'log10' else ''
+
+    lines = wp_child("MeasureHMax", "h_max_gb", "0.0") + [
+        "[Meter24hLabel]", "Meter=String", "MeterStyle=StyleText",
+        "MeasureName=MeasureHMax", "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+        f"Text=Отдача за 24ч (пик %1 GiB/ч{sc_lbl})", "FontColor=#MutCol#", f"FontSize={fs_small}"
+    ]
+    y += fs_small + 5
+    for i in range(24):
+        lines += wp_child(f"MeasureH{i}", f"h{i}", "0.0", max_val=100.0) + [
+            f"[MeterH{i}]", "Meter=Bar", f"MeasureName=MeasureH{i}",
+            f"X={pad + i * slot_w}", f"Y={y}",
+            f"W={bar_w}", f"H={h24}", "BarOrientation=Vertical", "BarColor=#Bar24hCol#", "SolidColor=255,255,255,22"
+        ]
+    y += h24 + 8
+    return lines, y
+
+
+def build_gauges_block(c, skin_w, pad, y, fs_small, fs_title, cap_mbps):
+    plot_w = skin_w - pad * 2
+    bar_h = max(3, min(14, int(c.get('bar_thickness', 5) or 5)))
+    lines = []
+
+    if c.get('show_channel_bar', True):
+        lines += wp_child("MeasureChanPct", "channel_pct", "0.0", max_val=100.0) + [
+            "[MeterChanLabel]", "Meter=String", "MeterStyle=StyleText",
+            "MeasureName=MeasureChanPct", "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+            f"Text=Канал: %1% (потолок {int(cap_mbps)} Мбит/с)", "FontColor=#MutCol#", f"FontSize={fs_small}",
+        ]
+        y += fs_small + 3
+        lines += [
+            "[MeterChanBar]", "Meter=Bar", "MeasureName=MeasureChanPct", "X=#Pad#", f"Y={y}", f"W={plot_w}", f"H={bar_h}",
+            "BarOrientation=Horizontal", "BarColor=#ChanBarCol#", "SolidColor=255,255,255,30",
+        ]
+        y += bar_h + 7
+
+    if c.get('show_disk', True):
+        lines += (
+            wp_child("MeasureDiskPath", "disk_path", "-")
+            + wp_child("MeasureDiskFree", "disk_free_gb", "0.0")
+            + wp_child("MeasureDiskUsed", "disk_used_pct", "0.0", max_val=100.0)
+            + [
+                "[MeterDisk]", "Meter=String", "MeterStyle=StyleText",
+                "MeasureName=MeasureDiskPath", "MeasureName2=MeasureDiskFree", "MeasureName3=MeasureDiskUsed",
+                "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+                "Text=Диск %1 своб. %2 GiB (%3% занято)", "FontColor=#DiskBarCol#", f"FontSize={fs_small}",
+            ]
+        )
+        y += fs_small + 3
+        lines += [
+            "[MeterDiskBar]", "Meter=Bar", "MeasureName=MeasureDiskUsed", "X=#Pad#", f"Y={y}", f"W={plot_w}", f"H={bar_h}",
+            "BarOrientation=Horizontal", "BarColor=#DiskBarCol#", "SolidColor=255,255,255,25",
+        ]
+        y += bar_h + 7
+    return lines, y
+
+
+def build_tuner_block(c, skin_w, pad, y, fs_small):
+    if not c.get('show_tuner', True):
+        return [], y
+    plot_w = skin_w - pad * 2
+    lines = (
+        wp_child("MeasureTunerName", "tuner_mode_name", "Выключен")
+        + wp_child("MeasureTunerSlots", "tuner_slots", "0")
+        + [
+            "[MeterTuner]", "Meter=String", "MeterStyle=StyleText",
+            "MeasureName=MeasureTunerName", "MeasureName2=MeasureTunerSlots",
+            "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+            "Text=Тюнер: %1 (%2 слотов)", "FontColor=#MutCol#", f"FontSize={fs_small}",
+        ]
+    )
+    y += fs_small + 7
+    return lines, y
+
+
+def build_topn_block(c, skin_w, pad, y, fs_small):
+    if not c.get('show_top5', True):
+        return [], y
+    plot_w = skin_w - pad * 2
+    n = max(3, min(10, int(c.get('top_n', 5) or 5)))
+    bar_h = max(2, min(10, int(c.get('top_bar_thickness', 3) or 3)))
+    grp_lbl = {'trackers': 'по трекерам', 'tags': 'по тегам'}.get(c.get('top_group_by', 'torrents'), 'по раздачам')
+    sc_lbl = ' (log)' if c.get('scale_top') == 'log10' else ''
+
+    lines = wp_child("MeasureTopTotal", "top_total_gb", "0.0") + [
+        "[MeterTopTitle]", "Meter=String", "MeterStyle=StyleText",
+        "MeasureName=MeasureTopTotal", "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+        f"Text=Топ-{n} ({grp_lbl}, всего %1 GiB{sc_lbl})", "FontColor=#AccCol#", f"FontSize={fs_small}", "FontWeight=700"
+    ]
+    y += fs_small + 5
+
+    for i in range(1, n + 1):
+        lines += (
+            wp_child(f"MeasureTop{i}Name", f"top{i}_name", "-")
+            + wp_child(f"MeasureTop{i}Gb", f"top{i}_gb", "0.0")
+            + wp_child(f"MeasureTop{i}Pct", f"top{i}_pct", "0.0")
+            + wp_child(f"MeasureTop{i}Norm", f"top{i}_norm", "0.0", max_val=100.0)
+            + [
+                f"[MeterTop{i}Txt]", "Meter=String", "MeterStyle=StyleText",
+                f"MeasureName=MeasureTop{i}Name", f"MeasureName2=MeasureTop{i}Gb", f"MeasureName3=MeasureTop{i}Pct",
+                "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+                f"Text={i}. %1 — %2 GiB (%3%)", f"FontSize={fs_small}", "FontColor=#TxtCol#",
+                f"[MeterTop{i}Bar]", "Meter=Bar", f"MeasureName=MeasureTop{i}Norm", "X=#Pad#", f"Y={y + fs_small + 2}", f"W={plot_w}", f"H={bar_h}",
+                "BarOrientation=Horizontal", "BarColor=#TopBarCol#", "SolidColor=255,255,255,22",
+            ]
+        )
+        y += fs_small + bar_h + 5
+
+    if c.get('show_other', True):
+        lines += (
+            wp_child("MeasureOtherGb", "other_gb", "0.0")
+            + wp_child("MeasureOtherPct", "other_pct", "0.0")
+            + wp_child("MeasureOtherNorm", "other_norm", "0.0", max_val=100.0)
+            + [
+                "[MeterOtherTxt]", "Meter=String", "MeterStyle=StyleText",
+                "MeasureName=MeasureOtherGb", "MeasureName2=MeasureOtherPct",
+                "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+                "Text=Остальные — %1 GiB (%2%)", f"FontSize={fs_small}", "FontColor=#MutCol#",
+                "[MeterOtherBar]", "Meter=Bar", "MeasureName=MeasureOtherNorm", "X=#Pad#", f"Y={y + fs_small + 2}", f"W={plot_w}", f"H={bar_h}",
+                "BarOrientation=Horizontal", "BarColor=149,165,166,200", "SolidColor=255,255,255,20",
+            ]
+        )
+        y += fs_small + bar_h + 5
+
+    return lines, y
+```
+
+#### `core/rainmeter_gen.py`
+```python
+# core/rainmeter_gen.py
+import os
+import io
+import json
+import struct
+import zipfile
+from copy import deepcopy
+from utils.config import cfg
+from core.version import get_app_version
+from core.rainmeter_env import (
+    get_rainmeter_skins_dir, find_rainmeter_exe, refresh_rainmeter_cli
+)
+from core.rainmeter_fonts import collect_font_bytes, ensure_skin_fonts
+from core.rainmeter_templates import (
+    build_header_block, build_speed_hist_block, build_bars_24h_block,
+    build_gauges_block, build_tuner_block, build_topn_block
+)
+
+DEFAULT_BLOCK_ORDER = ['header', 'speed_hist', 'bars_24h', 'gauges', 'tuner', 'top_n']
+
+DEFAULT_RM_CONFIG = {
+    'layout': 'radar',
+    'columns': 1,
+    'skin_width': 350,
+    'speed_unit': 'mib',       # mib | mbs | mbps
+    'speed_precision': 2,      # 0 | 1 | 2
+    'scale_24h': 'lin',        # lin | log10
+    'scale_top': 'lin',        # lin | log10
+    'top_n': 5,                # 3..10
+    'show_other': True,
+    'show_speed': True,
+    'show_graph': True,
+    'show_24h_bars': True,
+    'show_channel_bar': True,
+    'show_disk': True,
+    'show_qb_status': True,
+    'show_tuner': True,
+    'show_top5': True,
+    'top_group_by': 'torrents', # torrents | trackers | tags
+    'block_order': DEFAULT_BLOCK_ORDER,
+    'graph_mode': 'up_dl',
+    'graph_height': 56,
+    'graph_24h_height': 40,
+    'bar_thickness': 5,
+    'top_bar_thickness': 3,
+    'graph_up_color': '#2ECC71',
+    'graph_dl_color': '#3498DB',
+    'graph_24h_color': '#9B59B6',
+    'channel_bar_color': '#2ECC71',
+    'disk_bar_color': '#E67E22',
+    'top_bar_color': '#F39C12',
+    'graph_opacity': 75,
+    'graph_grid': True,
+    'disk_warn_gb': 20,
+    'theme_mode': 'custom',
+    'bg_color': '#1A1A20',
+    'bg_gradient': False,
+    'bg_color2': '#0D0D12',
+    'bg_angle': 180,
+    'text_color': '#FFFFFF',
+    'accent_color': '#2ECC71',
+    'border_color': '#FFFFFF',
+    'border_opacity': 18,
+    'border_width': 1,
+    'bg_opacity': 88,
+    'frosted_glass': True,
+    'border_radius': 12,
+    'padding': 12,
+    'font_name': 'Segoe UI',
+    'font_title_size': 12,
+    'font_val_size': 11,
+    'font_small_size': 9,
+    'poll_sec': 2,
+    'server_url': ''
+}
+
+
+def get_saved_rm_config():
+    res = deepcopy(DEFAULT_RM_CONFIG)
+    raw = cfg.get('Rainmeter_Config_JSON', '').strip()
+    if raw:
+        try:
+            d = json.loads(raw)
+            if isinstance(d, dict):
+                res.update(d)
+        except Exception:
+            pass
+    return res
+
+
+def save_rm_config(patch):
+    cur = get_saved_rm_config()
+    if isinstance(patch, dict):
+        for k in DEFAULT_RM_CONFIG:
+            if k in patch:
+                cur[k] = patch[k]
+    cur['columns'] = 2 if cur.get('columns') == 2 else 1
+    cur['skin_width'] = max(240, min(650, int(cur.get('skin_width', 350) or 350)))
+    cur['top_n'] = max(3, min(10, int(cur.get('top_n', 5) or 5)))
+    cur['speed_precision'] = max(0, min(2, int(cur.get('speed_precision', 2) or 2)))
+    cur['bg_opacity'] = max(0, min(100, int(cur.get('bg_opacity', 88) or 0)))
+    cur['border_opacity'] = max(0, min(100, int(cur.get('border_opacity', 18) or 0)))
+    cur['border_width'] = max(0, min(4, int(cur.get('border_width', 1) or 0)))
+    cur['border_radius'] = max(0, min(30, int(cur.get('border_radius', 12) or 0)))
+    cur['padding'] = max(4, min(32, int(cur.get('padding', 12) or 12)))
+    cur['font_title_size'] = max(9, min(22, int(cur.get('font_title_size', 12) or 12)))
+    cur['font_val_size'] = max(9, min(20, int(cur.get('font_val_size', 11) or 11)))
+    cur['font_small_size'] = max(7, min(16, int(cur.get('font_small_size', 9) or 9)))
+    cur['poll_sec'] = max(1, min(10, int(cur.get('poll_sec', 2) or 2)))
+    if not isinstance(cur.get('block_order'), list) or not cur['block_order']:
+        cur['block_order'] = list(DEFAULT_BLOCK_ORDER)
+    cfg.set('Rainmeter_Config_JSON', json.dumps(cur, ensure_ascii=False))
+    cfg.save()
+    return cur
+
+
+def _hex_to_rgb_tuple(hex_col, fallback=(26, 26, 32)):
+    h = str(hex_col or '').strip().lstrip('#')
+    if len(h) == 6:
+        try:
+            return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+        except ValueError:
+            pass
+    return fallback
+
+
+def _rgb_str(tup):
+    return f"{tup[0]},{tup[1]},{tup[2]}"
+
+
+def _normalize_rm_server_url(raw_url):
+    u = str(raw_url or '').strip().rstrip('/')
+    u = u.replace('://0.0.0.0', '://127.0.0.1').replace('://*', '://127.0.0.1')
+    return u or 'http://127.0.0.1:5000'
+
+
+def generate_rainmeter_ini(rm_cfg, server_url, api_token):
+    c = dict(DEFAULT_RM_CONFIG)
+    c.update(rm_cfg or {})
+    layout = c.get('layout', 'standard')
+    w = int(c.get('skin_width', 350))
+    pad = int(c.get('padding', 12))
+    rad = int(c.get('border_radius', 12))
+    cols = 2 if c.get('columns') == 2 else 1
+
+    fs_title = int(c.get('font_title_size', 12))
+    fs_val = int(c.get('font_val_size', 11))
+    fs_small = int(c.get('font_small_size', 9))
+
+    sp_unit = c.get('speed_unit', 'mib')
+    unit_lbl = {'mbps': 'Mbit/s', 'mbs': 'MB/s'}.get(sp_unit, 'MiB/s')
+    sp_key = {'mbps': 'mbps', 'mbs': 'mbs'}.get(sp_unit, 'mib')
+
+    bg_alpha = int(round((int(c.get('bg_opacity', 88)) / 100.0) * 255))
+    gr_alpha = int(round((int(c.get('graph_opacity', 75)) / 100.0) * 255))
+    bdr_alpha = int(round((int(c.get('border_opacity', 18)) / 100.0) * 255))
+    bdr_w = int(c.get('border_width', 1))
+
+    cap_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
+    cap_def = float(cap_mbps) if sp_unit == 'mbps' else round((cap_mbps * 1_000_000) / 8.0 / (1024 * 1024), 2)
+
+    bg_rgb = _rgb_str(_hex_to_rgb_tuple(c['bg_color'], (26, 26, 32)))
+    bg2_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('bg_color2'), (13, 13, 18)))
+    txt_rgb = _rgb_str(_hex_to_rgb_tuple(c['text_color'], (255, 255, 255)))
+    acc_rgb = _rgb_str(_hex_to_rgb_tuple(c['accent_color'], (46, 204, 113)))
+    bdr_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('border_color'), (255, 255, 255)))
+    up_t = _hex_to_rgb_tuple(c['graph_up_color'], (46, 204, 113))
+    dl_t = _hex_to_rgb_tuple(c['graph_dl_color'], (52, 152, 219))
+    both_t = ((up_t[0] + dl_t[0]) // 2, (up_t[1] + dl_t[1]) // 2, (up_t[2] + dl_t[2]) // 2)
+    h24_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('graph_24h_color'), (155, 89, 182)))
+    chan_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('channel_bar_color'), (46, 204, 113)))
+    disk_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('disk_bar_color'), (230, 126, 34)))
+    top_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('top_bar_color'), (243, 156, 18)))
+
+    body = [
+        "", "[Variables]",
+        f"ServerURL={_normalize_rm_server_url(server_url)}", f"ApiToken={api_token}",
+        f"FontName={c['font_name']}", f"FontSize={fs_val}", f"SkinW={w}", f"Pad={pad}", f"Radius={rad}",
+        f"GraphH={int(c.get('graph_height', 56))}",
+        f"BgCol={bg_rgb},{bg_alpha}", f"TxtCol={txt_rgb},255", f"MutCol={txt_rgb},155", f"AccCol={acc_rgb},255",
+        f"UpGraphCol={_rgb_str(up_t)},{gr_alpha}", f"DlGraphCol={_rgb_str(dl_t)},{gr_alpha}",
+        f"BothGraphCol={_rgb_str(both_t)},{min(255, gr_alpha + 25)}",
+        f"Bar24hCol={h24_rgb},220", f"ChanBarCol={chan_rgb},240", f"DiskBarCol={disk_rgb},240", f"TopBarCol={top_rgb},220",
+        f"BorderCol={bdr_rgb},{bdr_alpha}", f"PollSec={int(c.get('poll_sec', 2))}",
+        "", "[MeasureWeb]", "Measure=Plugin", "Plugin=WebParser",
+        "URL=#ServerURL#/api/widget/desktop?format=ini&token=#ApiToken#",
+        "Header=Authorization: Bearer #ApiToken#",
+        "CodePage=65001", "UpdateRate=#PollSec#",
+        "RegExp=(?s)(.*)", "StringIndex=1",
+        "FinishAction=[!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]",
+        'OnConnectErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Нет связи с tbr"][!UpdateMeter *][!Redraw]',
+        'OnDownloadErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Ошибка HTTP tbr"][!UpdateMeter *][!Redraw]',
+        "", "[StyleText]", "FontFace=#FontName#", f"FontSize={fs_val}", "FontColor=#TxtCol#", "AntiAlias=1",
+    ]
+
+    block_order = [b for b in c.get('block_order', DEFAULT_BLOCK_ORDER) if b in DEFAULT_BLOCK_ORDER]
+    for b in DEFAULT_BLOCK_ORDER:
+        if b not in block_order:
+            block_order.append(b)
+
+    meters = []
+    ver = get_app_version()
+
+    if cols == 1:
+        y = pad
+        for b_id in block_order:
+            if b_id == 'header':
+                blk, y = build_header_block(c, layout, w, pad, y, fs_title, fs_small, ver)
+            elif b_id == 'speed_hist':
+                blk, y = build_speed_hist_block(c, w, pad, y, fs_val, fs_small, cap_def, sp_key, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t))
+            elif b_id == 'bars_24h':
+                blk, y = build_bars_24h_block(c, w, pad, y, fs_small)
+            elif b_id == 'gauges':
+                blk, y = build_gauges_block(c, w, pad, y, fs_small, fs_title, cap_mbps)
+            elif b_id == 'tuner':
+                blk, y = build_tuner_block(c, w, pad, y, fs_small)
+            elif b_id == 'top_n':
+                blk, y = build_topn_block(c, w, pad, y, fs_small)
+            else:
+                blk = []
+            meters += blk
+        skin_h = max(60, y + pad - 4)
+    else:
+        col_w = (w - pad * 3) // 2
+        half = (len(block_order) + 1) // 2
+        left_blocks, right_blocks = block_order[:half], block_order[half:]
+        y_l, y_r = pad, pad
+
+        for b_id in left_blocks:
+            if b_id == 'header':
+                blk, y_l = build_header_block(c, layout, pad + col_w, pad, y_l, fs_title, fs_small, ver)
+            elif b_id == 'speed_hist':
+                blk, y_l = build_speed_hist_block(c, pad + col_w, pad, y_l, fs_val, fs_small, cap_def, sp_key, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t))
+            elif b_id == 'bars_24h':
+                blk, y_l = build_bars_24h_block(c, pad + col_w, pad, y_l, fs_small)
+            elif b_id == 'gauges':
+                blk, y_l = build_gauges_block(c, pad + col_w, pad, y_l, fs_small, fs_title, cap_mbps)
+            elif b_id == 'tuner':
+                blk, y_l = build_tuner_block(c, pad + col_w, pad, y_l, fs_small)
+            elif b_id == 'top_n':
+                blk, y_l = build_topn_block(c, pad + col_w, pad, y_l, fs_small)
+            else:
+                blk = []
+            meters += blk
+
+        r_pad = pad * 2 + col_w
+        for b_id in right_blocks:
+            if b_id == 'header':
+                blk, y_r = build_header_block(c, layout, w, r_pad, y_r, fs_title, fs_small, ver)
+            elif b_id == 'speed_hist':
+                blk, y_r = build_speed_hist_block(c, w, r_pad, y_r, fs_val, fs_small, cap_def, sp_key, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t))
+            elif b_id == 'bars_24h':
+                blk, y_r = build_bars_24h_block(c, w, r_pad, y_r, fs_small)
+            elif b_id == 'gauges':
+                blk, y_r = build_gauges_block(c, w, r_pad, y_r, fs_small, fs_title, cap_mbps)
+            elif b_id == 'tuner':
+                blk, y_r = build_tuner_block(c, w, r_pad, y_r, fs_small)
+            elif b_id == 'top_n':
+                blk, y_r = build_topn_block(c, w, r_pad, y_r, fs_small)
+            else:
+                blk = []
+            meters += blk
+        skin_h = max(60, max(y_l, y_r) + pad - 4)
+
+    header = ["[Rainmeter]", "Update=1000", "AccurateText=1", f"SkinWidth={w}", f"SkinHeight={skin_h}"]
+    if c.get('frosted_glass'):
+        header += ["Blur=1", f"BlurRegion=2,0,0,{w},{skin_h},{rad}"]
+
+    is_bg_grad = bool(c.get('bg_gradient'))
+    fill_spec = "Fill LinearGradient MyBgGrad" if is_bg_grad else "Fill Color #BgCol#"
+    stroke_spec = f"StrokeWidth {bdr_w} | Stroke Color #BorderCol#" if bdr_w > 0 else "StrokeWidth 0"
+
+    bg_block = [
+        "", "[MeterBg]", "Meter=Shape", "X=0", "Y=0",
+        f"Shape=Rectangle 1,1,{w - 2},{skin_h - 2},{rad} | {fill_spec} | {stroke_spec}",
+    ]
+    if is_bg_grad:
+        bg_angle = int(c.get('bg_angle', 180) or 180)
+        bg_block.append(f"MyBgGrad={bg_angle} | {bg_rgb},{bg_alpha} ; 0.0 | {bg2_rgb},{bg_alpha} ; 1.0")
+
+    return "\r\n".join(header + body + bg_block + meters) + "\r\n"
+
+
+def install_rainmeter_local(rm_cfg, server_url, api_token):
+    if os.name != 'nt':
+        return False, 'Локальная установка доступна только на Windows'
+    skins_dir = get_rainmeter_skins_dir()
+    if not skins_dir:
+        return False, 'Папка скинов Rainmeter не найдена'
+
+    skin_dir = os.path.join(skins_dir, 'tbrPRO')
+    os.makedirs(os.path.join(skin_dir, '@Resources'), exist_ok=True)
+    ensure_skin_fonts(skin_dir, rm_cfg.get('font_name', 'Segoe UI'))
+
+    ini_text = generate_rainmeter_ini(rm_cfg, server_url, api_token)
+    ini_path = os.path.join(skin_dir, 'tbrPRO.ini')
+    tmp_path = ini_path + '.tmp'
+    with open(tmp_path, 'wb') as f:
+        f.write(ini_text.encode('utf-8-sig'))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, ini_path)
+
+    rm_exe = find_rainmeter_exe()
+    refreshed = refresh_rainmeter_cli(rm_exe)
+    msg = f"Скин установлен в {ini_path}" + (" и активирован в Rainmeter!" if refreshed else " (запустите Rainmeter и обновите скины).")
+    return True, msg
+
+
+def build_rmskin_bytes(rm_cfg, server_url, api_token):
+    ver = get_app_version()
+    rmskin_ini = f"[rmskin]\r\nName=tbrPRO\r\nAuthor=tbr PRO\r\nVersion={ver}\r\nMinimumRainmeter=4.5.0\r\nLoadType=Skin\r\nLoad=tbrPRO\\tbrPRO.ini\r\n"
+    ini_text = generate_rainmeter_ini(rm_cfg, server_url, api_token)
+    font_fname, font_bytes = collect_font_bytes(rm_cfg.get('font_name', 'Segoe UI'))
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr('RMSKIN.ini', rmskin_ini.encode('utf-8-sig'))
+        zf.writestr('Skins/tbrPRO/tbrPRO.ini', ini_text.encode('utf-8-sig'))
+        if font_fname and font_bytes:
+            zf.writestr(f'Skins/tbrPRO/@Resources/Fonts/{font_fname}', font_bytes)
+
+    zip_bytes = buf.getvalue()
+    footer = struct.pack('<Q', len(zip_bytes)) + b'\x00' + b'RMSKIN\x00'
+    return zip_bytes + footer, f"tbrPRO_{ver}.rmskin"
+```
+
 #### `web/routes/rainmeter_bp.py`
 ```python
 # web/routes/rainmeter_bp.py
@@ -407,6 +1007,8 @@ from flask import Blueprint, request, jsonify, Response, g
 from utils.config import cfg
 from core.desktop_snapshot import get_desktop_snapshot, format_desktop_kv
 from core.profiles_db import profiles_db
+from core.rainmeter_fonts import list_available_fonts
+from core.rainmeter_presets import list_rm_presets, save_rm_preset, delete_rm_preset, get_rm_preset
 from core.rainmeter_env import (
     check_rainmeter_env, download_rainmeter_installer,
     launch_rainmeter_installer, ensure_skin_fonts
@@ -425,7 +1027,6 @@ def _not_admin():
 
 
 def _get_safe_viewer_token():
-    """Возвращает read-only API-токен уровня viewer (при отсутствии создаёт профиль Rainmeter Viewer)."""
     profs = profiles_db.list_profiles()
     viewer = next((p for p in profs if p.get('role') == 'viewer' and p.get('api_token')), None)
     if viewer:
@@ -448,7 +1049,6 @@ def _resolve_server_url(cfg_obj, prefer_local=False):
 
 @rainmeter_bp.route('/api/widget/desktop')
 def api_widget_desktop():
-    """Лёгкий эндпоинт для Rainmeter (format=ini|kv) и превью (JSON): читает строго из RAM."""
     snap = get_desktop_snapshot()
     fmt = request.args.get('format', 'json').lower()
     if fmt in ('ini', 'kv', 'txt', 'text'):
@@ -468,7 +1068,9 @@ def api_rainmeter_status():
     return jsonify({
         'env': check_rainmeter_env(),
         'config': get_saved_rm_config(),
-        'viewer_profile_name': viewer_name
+        'viewer_profile_name': viewer_name,
+        'fonts': list_available_fonts(),
+        'presets': list_rm_presets()
     })
 
 
@@ -544,653 +1146,671 @@ def api_rainmeter_download_rmskin():
         mimetype='application/octet-stream',
         headers={'Content-Disposition': f"attachment; filename*=UTF-8''{urllib.parse.quote(fname)}"}
     )
+
+
+@rainmeter_bp.route('/api/rainmeter/presets', methods=['GET', 'POST'])
+def api_rainmeter_presets():
+    if _not_admin():
+        return jsonify({'error': 'Только для Admin'}), 403
+    if request.method == 'GET':
+        return jsonify({'presets': list_rm_presets()})
+    d = request.get_json(silent=True) or {}
+    name = d.get('name', 'Пресет виджета')
+    cfg_data = d.get('config') or get_saved_rm_config()
+    pid = save_rm_preset(name, cfg_data)
+    return jsonify({'success': bool(pid), 'id': pid, 'presets': list_rm_presets()})
+
+
+@rainmeter_bp.route('/api/rainmeter/presets/load', methods=['POST'])
+def api_rainmeter_presets_load():
+    if _not_admin():
+        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
+    d = request.get_json(silent=True) or {}
+    p = get_rm_preset(d.get('id', 0))
+    if not p:
+        return jsonify({'success': False, 'error': 'Пресет не найден'}), 404
+    saved = save_rm_config(p['config'])
+    return jsonify({'success': True, 'config': saved})
+
+
+@rainmeter_bp.route('/api/rainmeter/presets/delete', methods=['POST'])
+def api_rainmeter_presets_delete():
+    if _not_admin():
+        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
+    d = request.get_json(silent=True) or {}
+    ok = delete_rm_preset(d.get('id', 0))
+    return jsonify({'success': ok, 'presets': list_rm_presets()})
 ```
 
-#### `core/rainmeter_env.py`
-```python
-# core/rainmeter_env.py
-import os
-import json
-import time
-import shutil
-import tempfile
-import subprocess
-import urllib.request
-from core.version import get_app_version
-from utils.helpers import write_error_log
+#### `web/templates/partials/tab_rainmeter.html`
+```html
+<!-- Конструктор десктопного виджета Rainmeter (кастомизация уровня Аналитики) -->
+<div class="card admin-only" id="rainmeter-card" style="grid-column: 1 / -1;">
+    <div class="row-between mb-8">
+        <div class="row-gap" style="flex-wrap:wrap;">
+            <div class="card-title" style="margin:0;">🖥️ ВИДЖЕТ ДЛЯ РАБОЧЕГО СТОЛА (RAINMETER)</div>
+            <span id="rm-env-badge" class="badge badge-pause">Проверка...</span>
+            <span id="rm-viewer-badge" class="badge badge-dl" title="В скин вшивается только read-only токен Viewer">🔒 Токен: Viewer</span>
+        </div>
+        <div class="row-gap" style="flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-xs" onclick="prepareRainmeterParts()">🔎 Проверить шрифты и окружение</button>
+            <button id="rm-btn-launch-inst" class="btn btn-xs hidden" onclick="launchRainmeterExe()">🚀 Запустить установщик</button>
+            <button id="rm-btn-install" class="btn btn-xs" onclick="installRainmeterLocal()">⚡ Установить в Rainmeter</button>
+            <button class="btn btn-secondary btn-xs" onclick="downloadRmskinPkg()">📦 Скачать .rmskin</button>
+        </div>
+    </div>
 
-RAINMETER_SITE = "https://www.rainmeter.net/"
-RAINMETER_RELEASES = "https://github.com/rainmeter/rainmeter/releases"
-RAINMETER_API_LATEST = "https://api.github.com/repos/rainmeter/rainmeter/releases/latest"
+    <div id="rm-env-status-box" class="card mb-10" style="background:var(--bg-input); padding:8px 12px; font-size:12px;">
+        Проверка окружения Rainmeter...
+    </div>
 
-_FONT_FILE_MAP = {
-    'Segoe UI': ('seguisb.ttf', 'segoeui.ttf'),
-    'Consolas': ('consola.ttf', 'consolab.ttf'),
-    'Arial': ('arial.ttf',),
-    'Verdana': ('verdana.ttf',),
-    'Tahoma': ('tahoma.ttf',),
+    <!-- Панель быстрых пресетов темы и сохранённых пресетов -->
+    <div class="row-between mb-10" style="background:var(--bg-input); padding:8px 10px; border-radius:6px; border:1px solid var(--border);">
+        <div class="row-gap" style="flex-wrap:wrap;">
+            <span class="lbl-xs">🎨 Темы:</span>
+            <button class="btn btn-secondary btn-xs" onclick="applyRmThemePreset('dark')">Dark</button>
+            <button class="btn btn-secondary btn-xs" onclick="applyRmThemePreset('light')">Light</button>
+            <button class="btn btn-secondary btn-xs" onclick="applyRmThemePreset('oled')">OLED</button>
+            <button class="btn btn-secondary btn-xs" onclick="syncRmThemeMode()">Взять тему дашборда</button>
+        </div>
+        <div class="row-gap" style="flex-wrap:wrap;">
+            <select id="rm-presets-select" class="form-control" style="width:145px; padding:2px 6px; font-size:11px;" onchange="loadChosenRmPreset(this.value)"><option value="">-- Пресеты виджета --</option></select>
+            <button class="btn btn-secondary btn-xs" onclick="saveNewRmPreset()">💾 Сохранить пресет</button>
+            <button class="btn btn-danger btn-xs" onclick="deleteChosenRmPreset()">🗑️</button>
+        </div>
+    </div>
+
+    <div class="tuner-columns-grid">
+        <!-- Левая колонка: Настройки макета, типографики, математики и графиков -->
+        <div class="tuner-box">
+            <div class="row-between mb-8">
+                <span class="lbl-sm" style="margin:0; font-weight:700;">📐 МАКЕТ И ТИПОГРАФИКА</span>
+                <button class="btn btn-xs" onclick="saveRainmeterCfg()">💾 Сохранить</button>
+            </div>
+
+            <div class="tuner-fields-row mb-8">
+                <div class="tuner-field"><span class="lbl-micro">Ширина: <b id="rm-width-lbl">350 px</b></span><input id="rm-width" type="range" min="240" max="650" value="350" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Сетка</span><select id="rm-columns" class="form-control" onchange="onRmCfgChange()"><option value="1">1 колонка</option><option value="2">2 колонки (широкий)</option></select></div>
+                <div class="tuner-field grow-1"><span class="lbl-micro">Шрифт (18 вариантов)</span><select id="rm-font" class="form-control" onchange="onRmCfgChange()"></select></div>
+            </div>
+
+            <div class="tuner-fields-row mb-8">
+                <div class="tuner-field"><span class="lbl-micro">Заголовок: <b id="rm-fs-title-lbl">12 px</b></span><input id="rm-fs-title" type="range" min="9" max="20" value="12" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Цифры: <b id="rm-fs-val-lbl">11 px</b></span><input id="rm-fs-val" type="range" min="9" max="18" value="11" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Подписи: <b id="rm-fs-small-lbl">9 px</b></span><input id="rm-fs-small" type="range" min="7" max="15" value="9" oninput="onRmCfgChange()"></div>
+            </div>
+
+            <div class="tuner-section-title">ЦВЕТА И ДВУХЦВЕТНЫЕ ГРАДИЕНТЫ</div>
+            <div class="tuner-box mb-8" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6">
+                    <label class="lbl-xs pointer"><input id="rm-bg-grad-en" type="checkbox" onchange="onRmCfgChange()"> <b>Градиент фона</b></label>
+                    <div class="row-gap"><span class="lbl-micro">Угол: <b id="rm-bg-angle-lbl">180°</b></span><input id="rm-bg-angle" type="range" min="0" max="360" value="180" style="width:70px;" oninput="onRmCfgChange()"></div>
+                </div>
+                <div class="tuner-fields-row mb-6">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет 1</span><input id="rm-bg-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#1A1A20" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет 2</span><input id="rm-bg-color2" type="color" class="form-control" style="height:28px; padding:2px;" value="#0D0D12" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Текст</span><input id="rm-txt-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#FFFFFF" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Акцент</span><input id="rm-acc-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
+                </div>
+                <div class="tuner-fields-row align-end">
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Прозрачность: <b id="rm-opacity-lbl">88%</b></span><input id="rm-opacity" type="range" min="0" max="100" value="88" oninput="onRmCfgChange()"></div>
+                    <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:5px;"><input id="rm-frosted" type="checkbox" checked onchange="onRmCfgChange()"> Матовое стекло</label>
+                </div>
+            </div>
+
+            <div class="tuner-section-title">АНАЛИТИЧЕСКАЯ МАТЕМАТИКА И 4 ГРАФИКА</div>
+            <!-- Блок График 1 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6">
+                    <label class="lbl-xs pointer"><input id="rm-show-graph" type="checkbox" checked onchange="onRmCfgChange()"> <b>1. Живая скорость (Up + DL)</b></label>
+                    <label class="lbl-xs pointer"><input id="rm-graph-grid" type="checkbox" checked onchange="onRmCfgChange()"> Сетка</label>
+                </div>
+                <div class="tuner-fields-row mb-6">
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Единицы</span><select id="rm-speed-unit" class="form-control" onchange="onRmCfgChange()"><option value="mib">MiB/s (1024)</option><option value="mbs">MB/s (1000)</option><option value="mbps">Mbit/s (Сеть)</option></select></div>
+                    <div class="tuner-field"><span class="lbl-micro">Знаков</span><select id="rm-speed-prec" class="form-control" onchange="onRmCfgChange()"><option value="0">0</option><option value="1">1</option><option value="2" selected>2</option></select></div>
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Высота: <b id="rm-graph-h-lbl">56 px</b></span><input id="rm-graph-h" type="range" min="30" max="120" value="56" oninput="onRmCfgChange()"></div>
+                </div>
+                <div class="tuner-fields-row">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет Up</span><input id="rm-graph-up-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет DL</span><input id="rm-graph-dl-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#3498DB" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Заливка: <b id="rm-graph-op-lbl">75%</b></span><input id="rm-graph-op" type="range" min="10" max="100" value="75" oninput="onRmCfgChange()"></div>
+                </div>
+            </div>
+
+            <!-- Блок График 2 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6">
+                    <label class="lbl-xs pointer"><input id="rm-show-24h" type="checkbox" checked onchange="onRmCfgChange()"> <b>2. Динамика 24ч (столбики)</b></label>
+                    <div class="row-gap"><span class="lbl-micro">Шкала:</span><select id="rm-scale-24h" class="form-control" style="width:75px; padding:2px 4px; font-size:11px;" onchange="onRmCfgChange()"><option value="lin">Линейн.</option><option value="log10">Log10</option></select></div>
+                </div>
+                <div class="tuner-fields-row">
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Высота: <b id="rm-24h-h-lbl">40 px</b></span><input id="rm-24h-h" type="range" min="20" max="90" value="40" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет 24ч</span><input id="rm-24h-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#9B59B6" oninput="onRmCfgChange()"></div>
+                </div>
+            </div>
+
+            <!-- Блок График 3 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-wrap mb-6" style="gap:10px;">
+                    <label class="lbl-xs pointer"><input id="rm-show-chan" type="checkbox" checked onchange="onRmCfgChange()"> <b>3a. Канал %</b></label>
+                    <label class="lbl-xs pointer"><input id="rm-show-disk" type="checkbox" checked onchange="onRmCfgChange()"> <b>3b. Диск</b></label>
+                    <div class="row-gap" style="margin-left:auto;"><span class="lbl-micro">Толщина баров: <b id="rm-bar-th-lbl">5 px</b></span><input id="rm-bar-th" type="range" min="3" max="14" value="5" style="width:60px;" oninput="onRmCfgChange()"></div>
+                </div>
+                <div class="tuner-fields-row">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет канала</span><input id="rm-chan-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет диска</span><input id="rm-disk-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#E67E22" oninput="onRmCfgChange()"></div>
+                </div>
+            </div>
+
+            <!-- Блок График 4 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6">
+                    <label class="lbl-xs pointer"><input id="rm-show-top5" type="checkbox" checked onchange="onRmCfgChange()"> <b>4. Топ-N + Остальные</b></label>
+                    <div class="row-gap"><span class="lbl-micro">Шкала:</span><select id="rm-scale-top" class="form-control" style="width:75px; padding:2px 4px; font-size:11px;" onchange="onRmCfgChange()"><option value="lin">Линейн.</option><option value="log10">Log10</option></select></div>
+                </div>
+                <div class="tuner-fields-row mb-6">
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Количество раздач (N): <b id="rm-top-n-lbl">5</b></span><input id="rm-top-n" type="range" min="3" max="10" value="5" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Группировка</span><select id="rm-top-group" class="form-control" onchange="onRmCfgChange()"><option value="torrents">По раздачам</option><option value="trackers">По трекерам</option><option value="tags">По тегам</option></select></div>
+                </div>
+                <div class="tuner-fields-row align-end">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет баров</span><input id="rm-top-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#F39C12" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Толщина баров: <b id="rm-top-th-lbl">3 px</b></span><input id="rm-top-th" type="range" min="2" max="10" value="3" oninput="onRmCfgChange()"></div>
+                    <label class="row-gap pointer lbl-xs no-wrap grow-1" style="padding-bottom:5px;"><input id="rm-show-other" type="checkbox" checked onchange="onRmCfgChange()"> Строка "Остальные"</label>
+                </div>
+            </div>
+
+            <!-- Конструктор порядка блоков -->
+            <div class="tuner-section-title">ДИРИЖЁР ПОРЯДКА БЛОКОВ (↑ / ↓)</div>
+            <div id="rm-blocks-order-list" class="col-gap mb-8" style="gap:4px;"></div>
+
+            <!-- Геометрия рамки и отступы -->
+            <div class="tuner-section-title">РАМКА И ОТСТУПЫ</div>
+            <div class="tuner-fields-row mb-8">
+                <div class="tuner-field"><span class="lbl-micro">Скругл.(px)</span><input id="rm-radius" type="number" min="0" max="30" value="12" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Отступы(px)</span><input id="rm-padding" type="number" min="4" max="32" value="12" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Цвет рамки</span><input id="rm-bdr-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#FFFFFF" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Рамка px</span><input id="rm-bdr-width" type="number" min="0" max="4" value="1" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Опрос (с)</span><input id="rm-poll-sec" type="number" min="1" max="10" value="2" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+            </div>
+            <div class="form-group mb-4"><span class="lbl-micro">URL сервера (пусто = авто http://127.0.0.1:5000)</span><input id="rm-server-url" class="form-control" placeholder="http://127.0.0.1:5000"></div>
+        </div>
+
+        <!-- Правая колонка: Интерактивное Live Preview -->
+        <div class="tuner-box">
+            <div class="row-between mb-8">
+                <span class="lbl-sm" style="margin:0; font-weight:700;">🖼️ ЖИВОЕ ПРЕВЬЮ НА РАБОЧЕМ СТОЛЕ</span>
+                <span class="lbl-xs muted-text">Мгновенный рендер</span>
+            </div>
+            <div id="rm-preview-wallpaper" style="flex:1; min-height:480px; border-radius:8px; padding:18px; display:flex; align-items:center; justify-content:center; background: radial-gradient(circle at 20% 20%, #1e3a5f 0%, #0f172a 45%, #311042 100%); border:1px solid var(--border); overflow:auto;">
+                <div id="rm-preview-box" style="border:1px solid rgba(255,255,255,0.18); transition:all 0.12s ease;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+```
+
+#### `web/static/rainmeter_ui.js`
+```javascript
+// web/static/rainmeter_ui.js
+let _rmLastInstallerPath = '';
+let _rmLiveSnap = null;
+let _rmFontsCatalog = [];
+let _rmPresetsList = [];
+
+const RM_BLOCK_META = {
+    header: '👑 Заголовок и статус qB',
+    speed_hist: '⚡ 1. Скорость и живой график',
+    bars_24h: '📅 2. Столбики 24ч',
+    gauges: '📊 3. Канал и диск',
+    tuner: '🎛️ Тюнер слотов',
+    top_n: '🏆 4. Топ-N + Остальные'
+};
+
+async function loadRainmeterTab() {
+    if (typeof CURRENT_ROLE !== 'undefined' && CURRENT_ROLE !== 'admin') return;
+    try {
+        const [stRes, snapRes] = await Promise.all([api('/api/rainmeter/status'), api('/api/widget/desktop')]);
+        if (snapRes.ok) _rmLiveSnap = await snapRes.json();
+        if (!stRes.ok) return;
+        const d = await stRes.json();
+        _rmFontsCatalog = d.fonts || [];
+        _rmPresetsList = d.presets || [];
+        _populateRmFontsSelect();
+        _renderRmPresetsDropdown();
+        _applyRmEnvStatus(d.env || {});
+        _applyRmCfgToForm(d.config || {});
+        if (d.viewer_profile_name) {
+            const vb = document.getElementById('rm-viewer-badge');
+            if (vb) vb.textContent = `🔒 Токен: ${d.viewer_profile_name} (Viewer)`;
+        }
+        renderRainmeterPreview();
+    } catch (e) {}
 }
 
+function _populateRmFontsSelect() {
+    const sel = document.getElementById('rm-font');
+    if (!sel || !_rmFontsCatalog.length) return;
+    const cur = sel.value;
+    sel.innerHTML = _rmFontsCatalog.map(f => `<option value="${escapeHtml(f.name)}">${escapeHtml(f.label)}</option>`).join('');
+    if (cur) sel.value = cur;
+}
 
-def find_rainmeter_exe():
-    if os.name != 'nt':
-        return ''
-    cands = [
-        os.path.expandvars(r"%ProgramFiles%\Rainmeter\Rainmeter.exe"),
-        os.path.expandvars(r"%ProgramFiles(x86)%\Rainmeter\Rainmeter.exe"),
-        os.path.expandvars(r"%LocalAppData%\Programs\Rainmeter\Rainmeter.exe"),
-    ]
-    for p in cands:
-        if p and os.path.isfile(p):
-            return p
+function _renderRmPresetsDropdown() {
+    const sel = document.getElementById('rm-presets-select');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Пресеты виджета --</option>' +
+        _rmPresetsList.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+}
 
-    try:
-        import winreg
-        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-            for sub in (r"SOFTWARE\Rainmeter", r"SOFTWARE\WOW6432Node\Rainmeter"):
-                try:
-                    with winreg.OpenKey(root, sub) as k:
-                        val, _ = winreg.QueryValueEx(k, "")
-                        exe = os.path.join(str(val), "Rainmeter.exe")
-                        if os.path.isfile(exe):
-                            return exe
-                except OSError:
-                    pass
-    except Exception:
-        pass
-    return ''
+function _applyRmEnvStatus(env) {
+    const badge = document.getElementById('rm-env-badge'), box = document.getElementById('rm-env-status-box'), instBtn = document.getElementById('rm-btn-install');
+    if (!badge || !box) return;
+    if (!env.local_supported) {
+        badge.className = 'badge badge-stall'; badge.textContent = 'Linux / Docker';
+        if (instBtn) instBtn.disabled = true;
+        box.innerHTML = `ℹ️ ${escapeHtml(env.message)} <a href="${escapeHtml(env.site_url)}" target="_blank" class="accent-txt">rainmeter.net</a> • <a href="${escapeHtml(env.releases_url)}" target="_blank" class="blue-txt">GitHub Releases</a>`;
+        return;
+    }
+    if (instBtn) instBtn.disabled = false;
+    if (env.rainmeter_installed) {
+        badge.className = 'badge badge-up'; badge.textContent = env.rainmeter_running ? '🟢 Rainmeter запущен' : '🟡 Rainmeter установлен';
+        box.innerHTML = `✅ <b>Rainmeter:</b> <code>${escapeHtml(env.rainmeter_exe)}</code><br><span class="lbl-xs muted-text">SkinPath: ${escapeHtml(env.skins_dir)} • Скин tbrPRO: <b>${env.skin_installed ? 'Установлен' : 'Не установлен'}</b> • Шрифты: <b>${env.fonts_ok ? 'OK' : 'Будут скопированы'}</b></span>`;
+    } else {
+        badge.className = 'badge badge-err'; badge.textContent = '🔴 Rainmeter не установлен';
+        box.innerHTML = `⚠️ <b>Rainmeter не установлен на ПК.</b> Нажмите <b>«Проверить шрифты и окружение»</b> или скачайте инсталлятор.`;
+    }
+}
 
+function _applyRmCfgToForm(c) {
+    const sv = (id, v) => { const e = document.getElementById(id); if (e && v !== undefined) e.value = v; };
+    const sc = (id, v) => { const e = document.getElementById(id); if (e && v !== undefined) e.checked = Boolean(v); };
 
-def is_rainmeter_running():
-    if os.name != 'nt':
-        return False
-    try:
-        import psutil
-        for p in psutil.process_iter(['name']):
-            if (p.info.get('name') or '').lower() == 'rainmeter.exe':
-                return True
-    except Exception:
-        pass
-    return False
+    sv('rm-width', c.skin_width ?? 350);
+    sv('rm-columns', c.columns ?? 1);
+    sv('rm-font', c.font_name || 'Segoe UI');
+    sv('rm-fs-title', c.font_title_size ?? 12);
+    sv('rm-fs-val', c.font_val_size ?? 11);
+    sv('rm-fs-small', c.font_small_size ?? 9);
 
+    sc('rm-bg-grad-en', c.bg_gradient);
+    sv('rm-bg-angle', c.bg_angle ?? 180);
+    sv('rm-bg-color', c.bg_color || '#1A1A20');
+    sv('rm-bg-color2', c.bg_color2 || '#0D0D12');
+    sv('rm-txt-color', c.text_color || '#FFFFFF');
+    sv('rm-acc-color', c.accent_color || '#2ECC71');
+    sv('rm-opacity', c.bg_opacity ?? 88);
+    sc('rm-frosted', c.frosted_glass !== false);
 
-def get_rainmeter_skins_dir():
-    """Сначала читает SkinPath из %APPDATA%\\Rainmeter\\Rainmeter.ini, иначе Documents / OneDrive."""
-    if os.name != 'nt':
-        return ''
-    ini_p = os.path.join(os.environ.get('APPDATA', ''), 'Rainmeter', 'Rainmeter.ini')
-    if os.path.isfile(ini_p):
-        try:
-            with open(ini_p, 'r', encoding='utf-8-sig', errors='ignore') as f:
-                for line in f:
-                    s = line.strip()
-                    if s.lower().startswith('skinpath='):
-                        sp = os.path.expandvars(s.split('=', 1)[1].strip().strip('"'))
-                        if sp:
-                            return os.path.normpath(sp)
-        except Exception:
-            pass
+    sv('rm-speed-unit', c.speed_unit || 'mib');
+    sv('rm-speed-prec', c.speed_precision ?? 2);
+    sv('rm-graph-h', c.graph_height ?? 56);
+    sv('rm-graph-up-col', c.graph_up_color || '#2ECC71');
+    sv('rm-graph-dl-col', c.graph_dl_color || '#3498DB');
+    sv('rm-graph-op', c.graph_opacity ?? 75);
+    sc('rm-graph-grid', c.graph_grid !== false);
 
-    home = os.path.expanduser('~')
-    candidates = [
-        os.path.join(home, 'Documents', 'Rainmeter', 'Skins'),
-        os.path.join(home, 'OneDrive', 'Documents', 'Rainmeter', 'Skins'),
-        os.path.join(home, 'OneDrive', 'Документы', 'Rainmeter', 'Skins'),
-    ]
-    onedrive_env = os.environ.get('OneDrive', '').strip()
-    if onedrive_env:
-        candidates.append(os.path.join(onedrive_env, 'Documents', 'Rainmeter', 'Skins'))
-        candidates.append(os.path.join(onedrive_env, 'Документы', 'Rainmeter', 'Skins'))
+    sc('rm-show-graph', c.show_graph !== false);
+    sc('rm-show-24h', c.show_24h_bars !== false);
+    sv('rm-scale-24h', c.scale_24h || 'lin');
+    sv('rm-24h-h', c.graph_24h_height ?? 40);
+    sv('rm-24h-col', c.graph_24h_color || '#9B59B6');
 
-    for c in candidates:
-        if os.path.isdir(c):
-            return os.path.normpath(c)
-    return os.path.normpath(candidates[0])
+    sc('rm-show-chan', c.show_channel_bar !== false);
+    sc('rm-show-disk', c.show_disk !== false);
+    sv('rm-bar-th', c.bar_thickness ?? 5);
+    sv('rm-chan-col', c.channel_bar_color || '#2ECC71');
+    sv('rm-disk-col', c.disk_bar_color || '#E67E22');
 
+    sc('rm-show-top5', c.show_top5 !== false);
+    sv('rm-scale-top', c.scale_top || 'lin');
+    sv('rm-top-n', c.top_n ?? 5);
+    sv('rm-top-group', c.top_group_by || 'torrents');
+    sv('rm-top-col', c.top_bar_color || '#F39C12');
+    sv('rm-top-th', c.top_bar_thickness ?? 3);
+    sc('rm-show-other', c.show_other !== false);
 
-def collect_font_bytes(font_name):
-    if os.name != 'nt':
-        return None, None
-    fonts_dir = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts')
-    for fname in _FONT_FILE_MAP.get(font_name, ()):
-        fp = os.path.join(fonts_dir, fname)
-        if os.path.isfile(fp):
-            try:
-                with open(fp, 'rb') as f:
-                    return fname, f.read()
-            except Exception:
-                pass
-    return None, None
+    sv('rm-radius', c.border_radius ?? 12);
+    sv('rm-padding', c.padding ?? 12);
+    sv('rm-bdr-color', c.border_color || '#FFFFFF');
+    sv('rm-bdr-width', c.border_width ?? 1);
+    sv('rm-poll-sec', c.poll_sec ?? 2);
+    sv('rm-server-url', c.server_url || '');
 
+    _renderBlockOrderUi(c.block_order || ['header', 'speed_hist', 'bars_24h', 'gauges', 'tuner', 'top_n']);
+    onRmCfgChange();
+}
 
-def ensure_skin_fonts(skin_dir, font_name='Segoe UI'):
-    if not skin_dir:
-        return False, 'Папка скина не определена'
-    fonts_dir = os.path.join(skin_dir, '@Resources', 'Fonts')
-    os.makedirs(fonts_dir, exist_ok=True)
-    fname, raw = collect_font_bytes(font_name)
-    if not fname or not raw:
-        return True, 'Используется системный шрифт'
-    dst = os.path.join(fonts_dir, fname)
-    tmp = dst + '.tmp'
-    with open(tmp, 'wb') as f:
-        f.write(raw)
-    os.replace(tmp, dst)
-    return True, f'Шрифт {fname} скопирован в @Resources\\Fonts'
+function _renderBlockOrderUi(order) {
+    const box = document.getElementById('rm-blocks-order-list');
+    if (!box) return;
+    box.innerHTML = order.map((bId, idx) => `
+        <div class="row-between" style="background:var(--bg-panel); padding:4px 8px; border-radius:5px; border:1px solid var(--border);" data-block="${bId}">
+            <span class="lbl-xs">${idx + 1}. ${escapeHtml(RM_BLOCK_META[bId] || bId)}</span>
+            <div class="row-gap" style="gap:2px;">
+                <button type="button" class="btn btn-secondary btn-xs" ${idx === 0 ? 'disabled' : ''} onclick="moveRmBlock('${bId}', -1)">↑</button>
+                <button type="button" class="btn btn-secondary btn-xs" ${idx === order.length - 1 ? 'disabled' : ''} onclick="moveRmBlock('${bId}', 1)">↓</button>
+            </div>
+        </div>
+    `).join('');
+}
 
+function moveRmBlock(bId, delta) {
+    const cur = _collectRmCfg().block_order || [];
+    const idx = cur.indexOf(bId);
+    if (idx < 0) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= cur.length) return;
+    cur.splice(idx, 1);
+    cur.splice(nextIdx, 0, bId);
+    _renderBlockOrderUi(cur);
+    onRmCfgChange();
+}
 
-def check_rainmeter_env():
-    if os.name != 'nt':
-        return {
-            'is_windows': False, 'local_supported': False,
-            'rainmeter_installed': False, 'rainmeter_running': False,
-            'rainmeter_exe': '', 'skins_dir': '', 'skins_dir_exists': False,
-            'skin_installed': False, 'fonts_ok': False,
-            'site_url': RAINMETER_SITE, 'releases_url': RAINMETER_RELEASES,
-            'message': 'Локальная установка недоступна (сервер работает в Linux/Docker), можно скачать .rmskin для Windows-ПК.'
-        }
-
-    rm_exe = find_rainmeter_exe()
-    skins_dir = get_rainmeter_skins_dir()
-    tbr_skin_dir = os.path.join(skins_dir, 'tbrPRO') if skins_dir else ''
-    skin_ini = os.path.join(tbr_skin_dir, 'tbrPRO.ini') if tbr_skin_dir else ''
-    fonts_dir = os.path.join(tbr_skin_dir, '@Resources', 'Fonts') if tbr_skin_dir else ''
-    fonts_ok = os.path.isdir(fonts_dir) and any(f.lower().endswith('.ttf') for f in os.listdir(fonts_dir))
-
+function _collectRmCfg() {
+    const gv = id => document.getElementById(id)?.value, gc = id => Boolean(document.getElementById(id)?.checked);
+    const order = [...document.querySelectorAll('#rm-blocks-order-list [data-block]')].map(el => el.dataset.block);
     return {
-        'is_windows': True, 'local_supported': True,
-        'rainmeter_installed': bool(rm_exe), 'rainmeter_running': is_rainmeter_running(),
-        'rainmeter_exe': rm_exe, 'skins_dir': skins_dir,
-        'skins_dir_exists': bool(skins_dir and os.path.isdir(skins_dir)),
-        'skin_installed': bool(skin_ini and os.path.isfile(skin_ini)),
-        'fonts_ok': fonts_ok, 'site_url': RAINMETER_SITE, 'releases_url': RAINMETER_RELEASES,
-        'message': 'Rainmeter найден и готов к установке скина' if rm_exe else 'Rainmeter не установлен на этом ПК'
+        columns: parseInt(gv('rm-columns')) || 1,
+        skin_width: parseInt(gv('rm-width')) || 350,
+        font_name: gv('rm-font') || 'Segoe UI',
+        font_title_size: parseInt(gv('rm-fs-title')) || 12,
+        font_val_size: parseInt(gv('rm-fs-val')) || 11,
+        font_small_size: parseInt(gv('rm-fs-small')) || 9,
+        bg_gradient: gc('rm-bg-grad-en'),
+        bg_angle: parseInt(gv('rm-bg-angle')) || 180,
+        bg_color: gv('rm-bg-color') || '#1A1A20',
+        bg_color2: gv('rm-bg-color2') || '#0D0D12',
+        text_color: gv('rm-txt-color') || '#FFFFFF',
+        accent_color: gv('rm-acc-color') || '#2ECC71',
+        bg_opacity: parseInt(gv('rm-opacity')) || 88,
+        frosted_glass: gc('rm-frosted'),
+        speed_unit: gv('rm-speed-unit') || 'mib',
+        speed_precision: parseInt(gv('rm-speed-prec')) ?? 2,
+        graph_height: parseInt(gv('rm-graph-h')) || 56,
+        graph_up_color: gv('rm-graph-up-col') || '#2ECC71',
+        graph_dl_color: gv('rm-graph-dl-col') || '#3498DB',
+        graph_opacity: parseInt(gv('rm-graph-op')) || 75,
+        graph_grid: gc('rm-graph-grid'),
+        show_speed: true,
+        show_graph: gc('rm-show-graph'),
+        show_24h_bars: gc('rm-show-24h'),
+        scale_24h: gv('rm-scale-24h') || 'lin',
+        graph_24h_height: parseInt(gv('rm-24h-h')) || 40,
+        graph_24h_color: gv('rm-24h-col') || '#9B59B6',
+        show_channel_bar: gc('rm-show-chan'),
+        show_disk: gc('rm-show-disk'),
+        bar_thickness: parseInt(gv('rm-bar-th')) || 5,
+        channel_bar_color: gv('rm-chan-col') || '#2ECC71',
+        disk_bar_color: gv('rm-disk-col') || '#E67E22',
+        show_qb_status: true,
+        show_tuner: true,
+        show_top5: gc('rm-show-top5'),
+        scale_top: gv('rm-scale-top') || 'lin',
+        top_n: parseInt(gv('rm-top-n')) || 5,
+        top_group_by: gv('rm-top-group') || 'torrents',
+        top_bar_color: gv('rm-top-col') || '#F39C12',
+        top_bar_thickness: parseInt(gv('rm-top-th')) || 3,
+        show_other: gc('rm-show-other'),
+        block_order: order.length ? order : ['header', 'speed_hist', 'bars_24h', 'gauges', 'tuner', 'top_n'],
+        border_radius: parseInt(gv('rm-radius')) || 12,
+        padding: parseInt(gv('rm-padding')) || 12,
+        border_color: gv('rm-bdr-color') || '#FFFFFF',
+        border_width: parseInt(gv('rm-bdr-width')) || 1,
+        border_opacity: 18,
+        poll_sec: parseInt(gv('rm-poll-sec')) || 2,
+        server_url: (gv('rm-server-url') || '').trim()
+    };
+}
+
+function onRmCfgChange() {
+    const setLbl = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    setLbl('rm-width-lbl', `${document.getElementById('rm-width')?.value ?? 350} px`);
+    setLbl('rm-fs-title-lbl', `${document.getElementById('rm-fs-title')?.value ?? 12} px`);
+    setLbl('rm-fs-val-lbl', `${document.getElementById('rm-fs-val')?.value ?? 11} px`);
+    setLbl('rm-fs-small-lbl', `${document.getElementById('rm-fs-small')?.value ?? 9} px`);
+    setLbl('rm-bg-angle-lbl', `${document.getElementById('rm-bg-angle')?.value ?? 180}°`);
+    setLbl('rm-opacity-lbl', `${document.getElementById('rm-opacity')?.value ?? 88}%`);
+    setLbl('rm-graph-h-lbl', `${document.getElementById('rm-graph-h')?.value ?? 56} px`);
+    setLbl('rm-graph-op-lbl', `${document.getElementById('rm-graph-op')?.value ?? 75}%`);
+    setLbl('rm-24h-h-lbl', `${document.getElementById('rm-24h-h')?.value ?? 40} px`);
+    setLbl('rm-bar-th-lbl', `${document.getElementById('rm-bar-th')?.value ?? 5} px`);
+    setLbl('rm-top-n-lbl', `${document.getElementById('rm-top-n')?.value ?? 5}`);
+    setLbl('rm-top-th-lbl', `${document.getElementById('rm-top-th')?.value ?? 3} px`);
+    renderRainmeterPreview();
+}
+
+function applyRmThemePreset(name) {
+    const sc = {
+        dark: { bg: '#1A1A20', bg2: '#0D0D12', txt: '#FFFFFF', acc: '#2ECC71' },
+        light: { bg: '#F0F2F5', bg2: '#E4E6EB', txt: '#111827', acc: '#10B981' },
+        oled: { bg: '#000000', bg2: '#08080A', txt: '#F5F5F5', acc: '#2ECC71' }
+    }[name] || { bg: '#1A1A20', bg2: '#0D0D12', txt: '#FFFFFF', acc: '#2ECC71' };
+
+    document.getElementById('rm-bg-color').value = sc.bg;
+    document.getElementById('rm-bg-color2').value = sc.bg2;
+    document.getElementById('rm-txt-color').value = sc.txt;
+    document.getElementById('rm-acc-color').value = sc.acc;
+    onRmCfgChange();
+}
+
+function syncRmThemeMode() {
+    const cs = getComputedStyle(document.documentElement);
+    const normHex = v => (/^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim() : null);
+    const bg = normHex(cs.getPropertyValue('--bg-panel')), tx = normHex(cs.getPropertyValue('--text')), ac = normHex(cs.getPropertyValue('--accent'));
+    if (bg) document.getElementById('rm-bg-color').value = bg;
+    if (tx) document.getElementById('rm-txt-color').value = tx;
+    if (ac) document.getElementById('rm-acc-color').value = ac;
+    onRmCfgChange();
+}
+
+function _fmtSpeedVal(s, unit, prec) {
+    const raw = (unit === 'mbps') ? s.up_mbps : ((unit === 'mbs') ? s.up_mbs : s.up_mib);
+    return Number(raw || 0).toFixed(prec);
+}
+
+function renderRainmeterPreview() {
+    const box = document.getElementById('rm-preview-box');
+    if (!box) return;
+    const c = _collectRmCfg();
+    const s = _rmLiveSnap || {
+        qb_status: 'online', up_mib: 42.54, dl_mib: 3.12, up_mbs: 44.6, dl_mbs: 3.27, up_mbps: 356.5, dl_mbps: 26.0,
+        channel_cap_mbps: 1000, channel_pct: 72, disk_path: 'F:', disk_free_gb: 480.2, disk_used_pct: 64,
+        tuner_mode_name: 'Производительность', tuner_slots: 48, alert_text: 'OK', h_max_gb: 14.2, top_total_gb: 420.5,
+        other_gb: 112.0, other_pct: 26.6, other_norm: 45.0
+    };
+    for (let i = 1; i <= 10; i++) {
+        if (!s[`top${i}_name`]) {
+            s[`top${i}_name`] = `Torrent #${i}`;
+            s[`top${i}_gb`] = (120 / i).toFixed(1);
+            s[`top${i}_pct`] = (28 / i).toFixed(1);
+            s[`top${i}_norm`] = (100 / i).toFixed(1);
+        }
     }
 
+    const unitLbl = { mbps: 'Mbit/s', mbs: 'MB/s' }[c.speed_unit] || 'MiB/s';
+    const upVal = _fmtSpeedVal({ up_mbps: s.up_mbps, up_mbs: s.up_mbs, up_mib: s.up_mib }, c.speed_unit, c.speed_precision);
+    const dlVal = _fmtSpeedVal({ up_mbps: s.dl_mbps, up_mbs: s.dl_mbs, up_mib: s.dl_mib }, c.speed_unit, c.speed_precision);
 
-def download_rainmeter_installer():
-    if os.name != 'nt':
-        return {'success': False, 'error': 'Скачивание .exe инсталлятора доступно только на Windows'}
-    cur_ver = get_app_version()
-    try:
-        req = urllib.request.Request(
-            RAINMETER_API_LATEST,
-            headers={'User-Agent': f'tbr-pro/{cur_ver}', 'Accept': 'application/vnd.github+json'}
-        )
-        with urllib.request.urlopen(req, timeout=12.0) as resp:
-            rel = json.loads(resp.read().decode('utf-8'))
-        assets = rel.get('assets') or []
-        exe_asset = next((a for a in assets if str(a.get('name', '')).lower().endswith('.exe')), None)
-        if not exe_asset:
-            return {'success': False, 'error': 'В последнем релизе Rainmeter на GitHub не найден .exe'}
+    box.style.width = `${c.skin_width}px`;
+    box.style.padding = `${c.padding}px`;
+    box.style.borderRadius = `${c.border_radius}px`;
+    box.style.color = c.text_color;
+    box.style.fontFamily = `'${c.font_name}', sans-serif`;
+    box.style.backdropFilter = c.frosted_glass ? 'blur(14px) saturate(140%)' : 'none';
+    box.style.border = `${c.border_width}px solid rgba(255,255,255,${(c.border_opacity/100).toFixed(2)})`;
 
-        dl_dir = os.path.join(os.path.expanduser('~'), 'Downloads')
-        if not os.path.isdir(dl_dir):
-            dl_dir = tempfile.gettempdir()
-        fname = os.path.basename(str(exe_asset.get('name') or 'Rainmeter-Installer.exe'))
-        dst = os.path.join(dl_dir, fname)
-        tmp = dst + '.tmp'
+    const op = (c.bg_opacity / 100).toFixed(2);
+    if (c.bg_gradient) {
+        box.style.background = `linear-gradient(${c.bg_angle}deg, ${c.bg_color} ${op * 100}%, ${c.bg_color2} ${op * 100}%)`;
+    } else {
+        const rgb = typeof hexToRgb === 'function' ? hexToRgb(c.bg_color) : { r: 26, g: 26, b: 32 };
+        box.style.background = `rgba(${rgb.r},${rgb.g},${rgb.b},${op})`;
+    }
 
-        dl_req = urllib.request.Request(exe_asset['browser_download_url'], headers={'User-Agent': f'tbr-pro/{cur_ver}'})
-        with urllib.request.urlopen(dl_req, timeout=60.0) as r, open(tmp, 'wb') as out:
-            shutil.copyfileobj(r, out, length=65536)
-        os.replace(tmp, dst)
-        return {'success': True, 'path': dst, 'version': str(rel.get('tag_name') or ''), 'filename': fname}
-    except Exception as e:
-        write_error_log('download_rainmeter_installer', e)
-        return {'success': False, 'error': f'Ошибка загрузки Rainmeter: {e}'}
+    const blocks = {
+        header: `<div class="row-between" style="margin-bottom:6px;"><b style="color:${c.accent_color}; font-size:${c.font_title_size}px;">⚡ tbr PRO</b><span style="font-size:${c.font_small_size}px; opacity:0.75;">🟢 OK</span></div>`,
+        speed_hist: `<div style="margin-bottom:6px;"><div class="row-between" style="margin-bottom:4px;"><b style="color:${c.graph_up_color}; font-size:${c.font_val_size}px;">UP: ${upVal} ${unitLbl}</b><span style="color:${c.graph_dl_color}; font-size:${c.font_val_size}px;">DL: ${dlVal} ${unitLbl}</span></div>` +
+            (c.show_graph ? `<svg viewBox="0 0 260 ${c.graph_height}" preserveAspectRatio="none" style="width:100%; height:${c.graph_height}px; background:rgba(0,0,0,0.3); border-radius:4px;"><polygon points="0,${c.graph_height} 35,38 70,25 105,32 140,12 175,20 210,10 260,16 260,${c.graph_height}" fill="${c.graph_up_color}" fill-opacity="${(c.graph_opacity/100).toFixed(2)}"/><polyline fill="none" stroke="${c.graph_up_color}" stroke-width="2" points="0,${c.graph_height*0.7} 35,38 70,25 105,32 140,12 175,20 210,10 260,16"/></svg>` : '') + `</div>`,
+        bars_24h: c.show_24h_bars ? `<div style="margin-bottom:6px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:3px;">Отдача за 24ч (${c.scale_24h})</div><div style="display:flex; gap:2px; height:${c.graph_24h_height}px;">${Array.from({length:24}, (_, i) => `<div style="flex:1; height:100%; display:flex; align-items:flex-end; background:rgba(255,255,255,0.06);"><div style="width:100%; height:${20 + (i*17)%75}%; background:${c.graph_24h_color};"></div></div>`).join('')}</div></div>` : '',
+        gauges: `<div style="margin-bottom:6px;">` +
+            (c.show_channel_bar ? `<div style="font-size:${c.font_small_size}px; opacity:0.75;">Канал: ${s.channel_pct}%</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin:2px 0 5px;"><div style="height:100%; width:${s.channel_pct}%; background:${c.channel_bar_color};"></div></div>` : '') +
+            (c.show_disk ? `<div style="font-size:${c.font_small_size}px; color:${c.disk_bar_color};">Диск ${escapeHtml(s.disk_path)} ${s.disk_free_gb} GiB (${s.disk_used_pct}%)</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin:2px 0 5px;"><div style="height:100%; width:${s.disk_used_pct}%; background:${c.disk_bar_color};"></div></div>` : '') + `</div>`,
+        tuner: `<div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:6px;">Тюнер: ${escapeHtml(s.tuner_mode_name)} (${s.tuner_slots} слотов)</div>`,
+        top_n: c.show_top5 ? `<div style="margin-bottom:4px;"><div style="font-size:${c.font_small_size}px; color:${c.accent_color}; font-weight:700; margin-bottom:3px;">Топ-${c.top_n} (${c.top_group_by}, ${c.scale_top})</div>` +
+            Array.from({length: c.top_n}, (_, i) => {
+                const idx = i + 1, nm = s[`top${idx}_name`] || '-', gb = s[`top${idx}_gb`] || 0, pct = s[`top${idx}_pct`] || 0, norm = s[`top${idx}_norm`] || pct;
+                return `<div style="font-size:${c.font_small_size}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${idx}. ${escapeHtml(nm)} — ${gb}G (${pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); margin:2px 0 4px;"><div style="height:100%; width:${norm}%; background:${c.top_bar_color};"></div></div>`;
+            }).join('') +
+            (c.show_other ? `<div style="font-size:${c.font_small_size}px; opacity:0.75;">Остальные — ${s.other_gb}G (${s.other_pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); margin-top:2px;"><div style="height:100%; width:${s.other_norm || 30}%; background:#95a5a6;"></div></div>` : '') + `</div>` : ''
+    };
 
-
-def launch_rainmeter_installer(exe_path):
-    if os.name != 'nt':
-        return False, 'Доступно только на Windows'
-    ap = os.path.abspath(str(exe_path or '').strip())
-    base = os.path.basename(ap).lower()
-    if not os.path.isfile(ap) or not (base.startswith('rainmeter') and base.endswith('.exe')):
-        return False, 'Файл установщика Rainmeter не найден'
-    try:
-        os.startfile(ap)
-        return True, f'Запущен установщик {os.path.basename(ap)}'
-    except Exception as e:
-        return False, str(e)
-
-
-def refresh_rainmeter_cli(rm_exe):
-    if os.name != 'nt' or not rm_exe or not os.path.isfile(rm_exe) or not is_rainmeter_running():
-        return False
-    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    try:
-        subprocess.run([rm_exe, '!RefreshApp'], timeout=3.0, creationflags=flags)
-        time.sleep(0.35)
-        subprocess.Popen([rm_exe, '!ActivateConfig', 'tbrPRO', 'tbrPRO.ini'], creationflags=flags)
-        return True
-    except Exception:
-        return False
-```
-
-#### `core/rainmeter_templates.py`
-```python
-# core/rainmeter_templates.py
-
-
-def wp_child(name, key, default_val='0.0', max_val=None):
-    lines = [
-        f"[{name}]", "Measure=Plugin", "Plugin=WebParser", "URL=[MeasureWeb]",
-        f"RegExp=(?m)^{key}=([^\\r\\n]*)", "StringIndex=1", "StringIndex2=1",
-        f'Substitute="":"{default_val}"', "Group=DesktopData",
-    ]
-    if max_val is not None:
-        lines += ["MinValue=0", f"MaxValue={max_val}"]
-    return lines
-
-
-def build_chart1_block(c, sp_suf, cap_def, unit_lbl, up_rgb, dl_rgb, y, line_h):
-    max_num = max(0.1, float(cap_def or 100.0))
-    lines = (
-        wp_child("MeasureUp", f"up_{sp_suf}", "0.0", max_val=max_num)
-        + wp_child("MeasureDl", f"dl_{sp_suf}", "0.0", max_val=max_num)
-    )
-    if c.get('show_speed', True):
-        lines += [
-            "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureUp",
-            "X=#Pad#", f"Y={y}", f"Text=UP: %1 {unit_lbl}", f"FontColor={up_rgb},255", "FontWeight=700",
-            "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureDl",
-            "X=(#SkinW#-#Pad#)", f"Y={y}", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={dl_rgb},255",
-        ]
-        y += line_h + 6
-
-    if c.get('show_graph', True):
-        gh = int(c.get('graph_height', 56))
-        lines += [
-            "[MeterGraphBg]", "Meter=Shape", "X=#Pad#", f"Y={y}",
-            "Shape=Rectangle 0,0,(#SkinW#-#Pad#*2),#GraphH#,4 | Fill Color 0,0,0,75 | StrokeWidth 0"
-        ]
-        if c.get('graph_grid', True):
-            lines += [
-                "Shape2=Line 0,(#GraphH#*0.25),(#SkinW#-#Pad#*2),(#GraphH#*0.25) | StrokeWidth 1 | Stroke Color 255,255,255,28",
-                "Shape3=Line 0,(#GraphH#*0.50),(#SkinW#-#Pad#*2),(#GraphH#*0.50) | StrokeWidth 1 | Stroke Color 255,255,255,28",
-                "Shape4=Line 0,(#GraphH#*0.75),(#SkinW#-#Pad#*2),(#GraphH#*0.75) | StrokeWidth 1 | Stroke Color 255,255,255,28",
-            ]
-        lines += ["[MeterGraph]", "Meter=Histogram", "MeasureName=MeasureUp"]
-        if c.get('graph_mode', 'up_dl') == 'up_dl':
-            lines += ["MeasureName2=MeasureDl", "SecondaryColor=#DlGraphCol#", "BothColor=#BothGraphCol#"]
-        lines += ["X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "H=#GraphH#", "AutoScale=0", "PrimaryColor=#UpGraphCol#", "AntiAlias=1"]
-        y += gh + 8
-
-    return lines, y
-
-
-def build_chart2_block(c, skin_w, pad, fs, small_h, y):
-    if not c.get('show_24h_bars', True):
-        return [], y
-    plot_w = skin_w - pad * 2
-    slot_w = max(6, plot_w // 24)
-    bar_w = max(4, slot_w - 2)
-    h24 = int(c.get('graph_24h_height', 40))
-
-    lines = wp_child("MeasureHMax", "h_max_gb", "0.0") + [
-        "[Meter24hLabel]", "Meter=String", "MeterStyle=StyleText",
-        "MeasureName=MeasureHMax", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
-        "Text=Отдача за 24 часа (пик %1 GiB/ч)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}"
-    ]
-    y += small_h + 4
-    for i in range(24):
-        lines += wp_child(f"MeasureH{i}", f"h{i}", "0.0", max_val=100.0) + [
-            f"[MeterH{i}]", "Meter=Bar", f"MeasureName=MeasureH{i}",
-            f"X={pad + i * slot_w}", f"Y={y}",
-            f"W={bar_w}", f"H={h24}", "BarOrientation=Vertical", "BarColor=#Bar24hCol#", "SolidColor=255,255,255,22"
-        ]
-    y += h24 + 8
-    return lines, y
-
-
-def build_chart3_block(c, fs, small_h, line_h, cap_mbps, y):
-    lines = []
-    if c.get('show_channel_bar', True):
-        lines += wp_child("MeasureChanPct", "channel_pct", "0.0", max_val=100.0) + [
-            "[MeterChanLabel]", "Meter=String", "MeterStyle=StyleText",
-            "MeasureName=MeasureChanPct", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
-            f"Text=Канал: %1% (потолок {int(cap_mbps)} Мбит/с)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}",
-        ]
-        y += small_h + 3
-        lines += [
-            "[MeterChanBar]", "Meter=Bar", "MeasureName=MeasureChanPct", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "H=5",
-            "BarOrientation=Horizontal", "BarColor=#AccCol#", "SolidColor=255,255,255,30",
-        ]
-        y += 5 + 7
-
-    if c.get('show_disk', True):
-        lines += (
-            wp_child("MeasureDiskPath", "disk_path", "-")
-            + wp_child("MeasureDiskFree", "disk_free_gb", "0.0")
-            + wp_child("MeasureDiskUsed", "disk_used_pct", "0.0", max_val=100.0)
-            + [
-                "[MeterDisk]", "Meter=String", "MeterStyle=StyleText",
-                "MeasureName=MeasureDiskPath", "MeasureName2=MeasureDiskFree", "MeasureName3=MeasureDiskUsed",
-                "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
-                "Text=Диск %1 своб. %2 GiB (%3% занято)", "FontColor=230,126,34,255",
-            ]
-        )
-        y += line_h + 3
-        lines += [
-            "[MeterDiskBar]", "Meter=Bar", "MeasureName=MeasureDiskUsed", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "H=4",
-            "BarOrientation=Horizontal", "BarColor=230,126,34,255", "SolidColor=255,255,255,25",
-        ]
-        y += 4 + 7
-    return lines, y
-
-
-def build_chart4_block(c, fs, small_h, y):
-    if not c.get('show_top5', True):
-        return [], y
-    grp_lbl = {'trackers': 'по трекерам', 'tags': 'по тегам'}.get(c.get('top_group_by', 'torrents'), 'по раздачам')
-    lines = wp_child("MeasureTopTotal", "top_total_gb", "0.0") + [
-        "[MeterTopTitle]", "Meter=String", "MeterStyle=StyleText",
-        "MeasureName=MeasureTopTotal", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
-        f"Text=Топ-5 ({grp_lbl}, всего %1 GiB)", "FontColor=#AccCol#", f"FontSize={max(8, fs - 1)}", "FontWeight=700"
-    ]
-    y += small_h + 5
-
-    for i in range(1, 6):
-        lines += (
-            wp_child(f"MeasureTop{i}Name", f"top{i}_name", "-")
-            + wp_child(f"MeasureTop{i}Gb", f"top{i}_gb", "0.0")
-            + wp_child(f"MeasureTop{i}Pct", f"top{i}_pct", "0.0", max_val=100.0)
-            + [
-                f"[MeterTop{i}Txt]", "Meter=String", "MeterStyle=StyleText",
-                f"MeasureName=MeasureTop{i}Name", f"MeasureName2=MeasureTop{i}Gb", f"MeasureName3=MeasureTop{i}Pct",
-                "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
-                f"Text={i}. %1 — %2 GiB (%3%)", f"FontSize={max(8, fs - 1)}", "FontColor=#TxtCol#",
-            ]
-        )
-        y += small_h + 3
-        lines += [
-            f"[MeterTop{i}Bar]", "Meter=Bar", f"MeasureName=MeasureTop{i}Pct", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "H=3",
-            "BarOrientation=Horizontal", "BarColor=#TopBarCol#", "SolidColor=255,255,255,22",
-        ]
-        y += 3 + 5
-
-    lines += (
-        wp_child("MeasureOtherGb", "other_gb", "0.0")
-        + wp_child("MeasureOtherPct", "other_pct", "0.0", max_val=100.0)
-        + [
-            "[MeterOtherTxt]", "Meter=String", "MeterStyle=StyleText",
-            "MeasureName=MeasureOtherGb", "MeasureName2=MeasureOtherPct",
-            "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
-            "Text=Остальные — %1 GiB (%2%)", f"FontSize={max(8, fs - 1)}", "FontColor=#MutCol#",
-        ]
-    )
-    y += small_h + 3
-    lines += [
-        "[MeterOtherBar]", "Meter=Bar", "MeasureName=MeasureOtherPct", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "H=3",
-        "BarOrientation=Horizontal", "BarColor=149,165,166,200", "SolidColor=255,255,255,20",
-    ]
-    y += 3 + 5
-    return lines, y
-```
-
-#### `core/rainmeter_gen.py`
-```python
-# core/rainmeter_gen.py
-import os
-import io
-import json
-import struct
-import zipfile
-from copy import deepcopy
-from utils.config import cfg
-from core.version import get_app_version
-from core.rainmeter_env import (
-    get_rainmeter_skins_dir, find_rainmeter_exe,
-    collect_font_bytes, ensure_skin_fonts, refresh_rainmeter_cli
-)
-from core.rainmeter_templates import (
-    wp_child, build_chart1_block, build_chart2_block,
-    build_chart3_block, build_chart4_block
-)
-
-DEFAULT_RM_CONFIG = {
-    'layout': 'radar',
-    'speed_unit': 'mbs',
-    'show_speed': True,
-    'show_graph': True,
-    'show_24h_bars': True,
-    'show_channel_bar': True,
-    'show_disk': True,
-    'show_qb_status': True,
-    'show_tuner': True,
-    'show_top5': True,
-    'top_group_by': 'torrents',  # torrents | trackers | tags
-    'graph_mode': 'up_dl',
-    'graph_height': 56,
-    'graph_24h_height': 40,
-    'graph_up_color': '#2ECC71',
-    'graph_dl_color': '#3498DB',
-    'graph_24h_color': '#9B59B6',
-    'top_bar_color': '#F39C12',
-    'graph_opacity': 75,
-    'graph_grid': True,
-    'disk_warn_gb': 20,
-    'theme_mode': 'custom',
-    'bg_color': '#1A1A20',
-    'text_color': '#FFFFFF',
-    'accent_color': '#2ECC71',
-    'bg_opacity': 88,
-    'frosted_glass': True,
-    'border_radius': 12,
-    'padding': 12,
-    'font_name': 'Segoe UI',
-    'font_size': 10,
-    'poll_sec': 2,
-    'enable_controls': False,
-    'server_url': ''
+    if (c.columns === 1) {
+        box.innerHTML = (c.block_order || []).map(k => blocks[k] || '').join('');
+    } else {
+        const half = Math.ceil((c.block_order || []).length / 2);
+        const lHtml = (c.block_order || []).slice(0, half).map(k => blocks[k] || '').join('');
+        const rHtml = (c.block_order || []).slice(half).map(k => blocks[k] || '').join('');
+        box.innerHTML = `<div style="display:grid; grid-template-columns:1fr 1fr; gap:${c.padding}px;"><div>${lHtml}</div><div>${rHtml}</div></div>`;
+    }
 }
 
+async function saveRainmeterCfg() {
+    const res = await api('/api/rainmeter/config', 'POST', _collectRmCfg());
+    if (res.ok) { alert('✅ Настройки сохранены'); loadRainmeterTab(); }
+}
 
-def get_saved_rm_config():
-    res = deepcopy(DEFAULT_RM_CONFIG)
-    raw = cfg.get('Rainmeter_Config_JSON', '').strip()
-    if raw:
-        try:
-            d = json.loads(raw)
-            if isinstance(d, dict):
-                res.update(d)
-        except Exception:
-            pass
-    return res
+async function prepareRainmeterParts() {
+    const box = document.getElementById('rm-env-status-box');
+    if (box) box.innerHTML = '⏳ Проверка Rainmeter, скачивание шрифтов...';
+    const res = await api('/api/rainmeter/prepare', 'POST');
+    const d = await res.json();
+    if (d.env) _applyRmEnvStatus(d.env);
+    if (d.downloaded?.path) {
+        _rmLastInstallerPath = d.downloaded.path;
+        document.getElementById('rm-btn-launch-inst')?.classList.remove('hidden');
+    }
+    alert(d.success ? '✅ Все шрифты и окружение готовы!' : (d.error || 'Ошибка'));
+}
 
+async function launchRainmeterExe() {
+    if (!_rmLastInstallerPath) return;
+    const res = await api('/api/rainmeter/launch_installer', 'POST', { path: _rmLastInstallerPath });
+    alert((await res.json()).message || 'Готово');
+}
 
-def save_rm_config(patch):
-    cur = get_saved_rm_config()
-    if isinstance(patch, dict):
-        for k in DEFAULT_RM_CONFIG:
-            if k in patch:
-                cur[k] = patch[k]
-    cur['bg_opacity'] = max(0, min(100, int(cur.get('bg_opacity', 88) or 0)))
-    cur['graph_opacity'] = max(10, min(100, int(cur.get('graph_opacity', 75) or 75)))
-    cur['graph_height'] = max(40, min(120, int(cur.get('graph_height', 56) or 56)))
-    cur['graph_24h_height'] = max(25, min(100, int(cur.get('graph_24h_height', 40) or 40)))
-    cur['border_radius'] = max(0, min(30, int(cur.get('border_radius', 12) or 0)))
-    cur['padding'] = max(4, min(32, int(cur.get('padding', 12) or 12)))
-    cur['font_size'] = max(8, min(18, int(cur.get('font_size', 10) or 10)))
-    cur['poll_sec'] = max(1, min(10, int(cur.get('poll_sec', 2) or 2)))
-    cur['disk_warn_gb'] = max(0, min(10000, int(cur.get('disk_warn_gb', 20) or 0)))
-    if cur.get('graph_mode') not in ('up', 'up_dl'):
-        cur['graph_mode'] = 'up_dl'
-    if cur.get('top_group_by') not in ('torrents', 'trackers', 'tags'):
-        cur['top_group_by'] = 'torrents'
-    cfg.set('Rainmeter_Config_JSON', json.dumps(cur, ensure_ascii=False))
-    cfg.save()
-    return cur
+async function installRainmeterLocal() {
+    const res = await api('/api/rainmeter/install', 'POST', _collectRmCfg());
+    const d = await res.json();
+    if (d.env) _applyRmEnvStatus(d.env);
+    alert(d.message || d.error);
+}
 
+async function downloadRmskinPkg() {
+    await api('/api/rainmeter/config', 'POST', _collectRmCfg());
+    window.location.href = '/api/rainmeter/download_rmskin';
+}
 
-def _hex_to_rgb_tuple(hex_col, fallback=(26, 26, 32)):
-    h = str(hex_col or '').strip().lstrip('#')
-    if len(h) == 6:
-        try:
-            return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
-        except ValueError:
-            pass
-    return fallback
+async function saveNewRmPreset() {
+    const name = prompt('Название нового пресета виджета:');
+    if (!name || !name.trim()) return;
+    const res = await api('/api/rainmeter/presets', 'POST', { name: name.trim(), config: _collectRmCfg() });
+    const d = await res.json();
+    if (d.success) {
+        _rmPresetsList = d.presets || [];
+        _renderRmPresetsDropdown();
+        alert('✅ Пресет сохранён в БД!');
+    }
+}
 
+async function loadChosenRmPreset(pId) {
+    if (!pId) return;
+    const res = await api('/api/rainmeter/presets/load', 'POST', { id: parseInt(pId) });
+    const d = await res.json();
+    if (d.success && d.config) {
+        _applyRmCfgToForm(d.config);
+        alert('✅ Пресет загружен в конструктор');
+    }
+}
 
-def _rgb_str(tup):
-    return f"{tup[0]},{tup[1]},{tup[2]}"
+async function deleteChosenRmPreset() {
+    const sel = document.getElementById('rm-presets-select');
+    const pId = sel?.value;
+    if (!pId || !confirm('Удалить выбранный пресет?')) return;
+    const res = await api('/api/rainmeter/presets/delete', 'POST', { id: parseInt(pId) });
+    const d = await res.json();
+    if (d.success) {
+        _rmPresetsList = d.presets || [];
+        _renderRmPresetsDropdown();
+    }
+}
+```
 
+#### `v`
+```python
+# VREIFY_PROJECT.PY
+import os
+import sys
 
-def _normalize_rm_server_url(raw_url):
-    u = str(raw_url or '').strip().rstrip('/')
-    u = u.replace('://0.0.0.0', '://127.0.0.1').replace('://*', '://127.0.0.1')
-    return u or 'http://127.0.0.1:5000'
+REQUIRED_FILES = [
+    "VERSION",
+    "core/version.py", "core/ui_defaults.py", "core/app_state_db.py", "core/updater.py",
+    "core/keep_awake.py", "core/reliability.py", "core/disaster_recovery.py",
+    "core/torrent_diff.py", "core/orphan_scanner.py", "core/private_vault.py",
+    "core/smart_timers.py", "core/dnd_digest.py", "core/smart_tagging.py",
+    "core/torrent_targets.py", "core/tracker_inspector.py", "core/health_score.py",
+    "core/analytics_insights.py", "core/records_service.py", "core/achievements.py",
+    "core/disk_monitor.py", "core/sessions.py", "core/soft_trash.py",
+    "core/config_vault.py", "core/env_doctor.py", "core/profiles_auth.py",
+    "core/qb_actions.py", "core/automation_eval.py", "core/history_queries.py",
+    "core/tuner_presets.py", "core/tuner_db.py", "core/tuner_telemetry.py",
+    "core/tuner_switcher.py", "core/tuner_engine.py",
+    "core/desktop_snapshot.py", "core/rainmeter_env.py", "core/rainmeter_fonts.py",
+    "core/rainmeter_presets.py", "core/rainmeter_templates.py", "core/rainmeter_gen.py",
+    "core/hygiene_trackers.py", "core/hygiene_disk.py", "core/torrent_archiver.py",
+    "core/tracker_replacer.py", "core/batch_relocate.py", "core/path_remapper.py",
+    "core/network_tools.py", "core/webhooks_bundler.py", "core/undo_presets.py",
+    "core/preflight_inbox.py", "core/autopilot_extras.py", "core/saved_views.py",
+    "core/deep_analytics.py", "core/swarm_analytics.py", "core/wrapped_service.py",
+    "core/lineage_notes_events.py", "core/file_fts_index.py",
+    "core/hdd_smart_queue.py", "core/rss_dedup.py", "core/mediainfo_lite.py",
+    "web/errors.py",
+    "web/routes/system_bp.py", "web/routes/tools_bp.py", "web/routes/timers_bp.py",
+    "web/routes/insights_bp.py", "web/routes/social_bp.py", "web/routes/safety_bp.py",
+    "web/routes/hygiene_bp.py", "web/routes/batch_bp.py", "web/routes/net_ops_bp.py",
+    "web/routes/inbox_ops_bp.py", "web/routes/deep_analytics_bp.py",
+    "web/routes/ux_bp.py", "web/routes/hardcore_bp.py", "web/routes/merger_bp.py",
+    "web/routes/tuner_bp.py", "web/routes/rainmeter_bp.py",
+    "web/templates/error.html", "web/templates/kiosk.html",
+    "web/templates/partials/tab_tools.html", "web/templates/partials/tab_hygiene_cards.html",
+    "web/templates/partials/tab_net_ops.html", "web/templates/partials/tab_auto_extras.html",
+    "web/templates/partials/tab_analytics_deep.html", "web/templates/partials/modal_system.html",
+    "web/templates/partials/tab_tuner.html", "web/templates/partials/tab_rainmeter.html",
+    "web/static/system_tools.js", "web/static/merger_tools.js", "web/static/timers_ui.js",
+    "web/static/palette_targets.js", "web/static/analytics_insights.js", "web/static/social_ui.js",
+    "web/static/smart_calc.js", "web/static/safety_ui.js", "web/static/hygiene_ui.js",
+    "web/static/phase3_ui.js", "web/static/phase4_ui.js", "web/static/hardcore_ui.js",
+    "web/static/torrents_merger.js", "web/static/analytics_charts_render.js",
+    "web/static/tuner_ui.js", "web/static/tuner_rules_ui.js", "web/static/rainmeter_ui.js",
+]
 
+missing = [f for f in REQUIRED_FILES if not os.path.isfile(f)]
+if missing:
+    print("❌ НЕ ХВАТАЕТ ФАЙЛОВ:")
+    for f in missing:
+        print("  -", f)
+    sys.exit(1)
 
-def generate_rainmeter_ini(rm_cfg, server_url, api_token):
-    c = dict(DEFAULT_RM_CONFIG)
-    c.update(rm_cfg or {})
-    layout = c['layout'] if c['layout'] in ('compact', 'standard', 'radar') else 'standard'
-    is_mbps = (c['speed_unit'] == 'mbps')
-    unit_lbl, sp_suf = ('Mbit/s', 'mbps') if is_mbps else ('MiB/s', 'mib')
-
-    w = 270 if layout == 'compact' else (315 if layout == 'standard' else 350)
-    pad, rad, fs = int(c['padding']), int(c['border_radius']), int(c['font_size'])
-    line_h, small_h = fs + 7, max(8, fs - 1) + 6
-
-    bg_alpha = int(round((int(c['bg_opacity']) / 100.0) * 255))
-    gr_alpha = int(round((int(c['graph_opacity']) / 100.0) * 255))
-    cap_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
-    cap_def = round(float(cap_mbps), 1) if is_mbps else round((cap_mbps * 1_000_000) / 8.0 / (1024 * 1024), 2)
-
-    bg_rgb = _rgb_str(_hex_to_rgb_tuple(c['bg_color'], (26, 26, 32)))
-    txt_rgb = _rgb_str(_hex_to_rgb_tuple(c['text_color'], (255, 255, 255)))
-    acc_rgb = _rgb_str(_hex_to_rgb_tuple(c['accent_color'], (46, 204, 113)))
-    up_t = _hex_to_rgb_tuple(c['graph_up_color'], (46, 204, 113))
-    dl_t = _hex_to_rgb_tuple(c['graph_dl_color'], (52, 152, 219))
-    both_t = ((up_t[0] + dl_t[0]) // 2, (up_t[1] + dl_t[1]) // 2, (up_t[2] + dl_t[2]) // 2)
-    h24_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('graph_24h_color'), (155, 89, 182)))
-    top_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('top_bar_color'), (243, 156, 18)))
-
-    body = [
-        "", "[Variables]",
-        f"ServerURL={_normalize_rm_server_url(server_url)}", f"ApiToken={api_token}",
-        f"FontName={c['font_name']}", f"FontSize={fs}", f"SkinW={w}", f"Pad={pad}", f"Radius={rad}",
-        f"GraphH={int(c['graph_height'])}",
-        f"BgCol={bg_rgb},{bg_alpha}", f"TxtCol={txt_rgb},255", f"MutCol={txt_rgb},155", f"AccCol={acc_rgb},255",
-        f"UpGraphCol={_rgb_str(up_t)},{gr_alpha}", f"DlGraphCol={_rgb_str(dl_t)},{gr_alpha}",
-        f"BothGraphCol={_rgb_str(both_t)},{min(255, gr_alpha + 25)}",
-        f"Bar24hCol={h24_rgb},220", f"TopBarCol={top_rgb},220",
-        f"PollSec={int(c['poll_sec'])}",
-        "", "[MeasureWeb]", "Measure=Plugin", "Plugin=WebParser",
-        "URL=#ServerURL#/api/widget/desktop?format=ini&token=#ApiToken#",
-        "Header=Authorization: Bearer #ApiToken#",
-        "CodePage=65001", "UpdateRate=#PollSec#",
-        "RegExp=(?s)(.*)", "StringIndex=1",
-        "FinishAction=[!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]",
-        'OnConnectErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Нет связи с tbr"][!UpdateMeter *][!Redraw]',
-        'OnDownloadErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Ошибка HTTP tbr"][!UpdateMeter *][!Redraw]',
-        "", "[StyleText]", "FontFace=#FontName#", "FontSize=#FontSize#", "FontColor=#TxtCol#", "AntiAlias=1",
-    ]
-
-    y = pad
-    meters = [
-        "", "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", f"Y={y}",
-        f"Text=tbr PRO v{get_app_version()}", "FontColor=#AccCol#", "FontWeight=700", 'LeftMouseUpAction=["#ServerURL#"]',
-    ]
-    if c.get('show_qb_status', True) and layout != 'compact':
-        meters += (
-            wp_child("MeasureQbStatus", "qb_status", "waiting")
-            + wp_child("MeasureAlertText", "alert_text", "Ожидание...")
-            + [
-                "[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText",
-                "MeasureName=MeasureQbStatus", "MeasureName2=MeasureAlertText",
-                "X=(#SkinW#-#Pad#)", f"Y={y}", "StringAlign=Right",
-                "Text=%1 (%2)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}",
-            ]
-        )
-    y += line_h + 6
-
-    blk1, y = build_chart1_block(c, sp_suf, cap_def, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t), y, line_h)
-    blk2, y = build_chart2_block(c, w, pad, fs, small_h, y)
-    meters += blk1 + blk2
-
-    if layout != 'compact':
-        blk3, y = build_chart3_block(c, fs, small_h, line_h, cap_mbps, y)
-        meters += blk3
-        if c.get('show_tuner', True):
-            meters += (
-                wp_child("MeasureTunerName", "tuner_mode_name", "Выключен")
-                + wp_child("MeasureTunerSlots", "tuner_slots", "0")
-                + [
-                    "[MeterTuner]", "Meter=String", "MeterStyle=StyleText",
-                    "MeasureName=MeasureTunerName", "MeasureName2=MeasureTunerSlots",
-                    "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
-                    "Text=Тюнер: %1 (%2 слотов)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}",
-                ]
-            )
-            y += small_h + 7
-    elif c.get('show_disk', True):
-        blk3, y = build_chart3_block({'show_channel_bar': False, 'show_disk': True}, fs, small_h, line_h, cap_mbps, y)
-        meters += blk3
-
-    blk4, y = build_chart4_block(c, fs, small_h, y)
-    meters += blk4
-    skin_h = max(60, y + pad - 4)
-
-    header = ["[Rainmeter]", "Update=1000", "AccurateText=1", f"SkinWidth={w}", f"SkinHeight={skin_h}"]
-    if c.get('frosted_glass'):
-        header += ["Blur=1", f"BlurRegion=2,0,0,{w},{skin_h},{rad}"]
-
-    bg_block = [
-        "", "[MeterBg]", "Meter=Shape", "X=0", "Y=0",
-        f"Shape=Rectangle 1,1,{w - 2},{skin_h - 2},{rad} | Fill Color #BgCol# | StrokeWidth 1 | Stroke Color 255,255,255,30",
-    ]
-    return "\r\n".join(header + body + bg_block + meters) + "\r\n"
-
-
-def install_rainmeter_local(rm_cfg, server_url, api_token):
-    if os.name != 'nt':
-        return False, 'Локальная установка доступна только на Windows'
-    skins_dir = get_rainmeter_skins_dir()
-    if not skins_dir:
-        return False, 'Папка скинов Rainmeter не найдена'
-
-    skin_dir = os.path.join(skins_dir, 'tbrPRO')
-    os.makedirs(os.path.join(skin_dir, '@Resources'), exist_ok=True)
-    ensure_skin_fonts(skin_dir, rm_cfg.get('font_name', 'Segoe UI'))
-
-    ini_text = generate_rainmeter_ini(rm_cfg, server_url, api_token)
-    ini_path = os.path.join(skin_dir, 'tbrPRO.ini')
-    tmp_path = ini_path + '.tmp'
-    with open(tmp_path, 'wb') as f:
-        f.write(ini_text.encode('utf-8-sig'))
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp_path, ini_path)
-
-    rm_exe = find_rainmeter_exe()
-    refreshed = refresh_rainmeter_cli(rm_exe)
-    msg = f"Скин установлен в {ini_path}" + (" и активирован в Rainmeter!" if refreshed else " (запустите Rainmeter и обновите скины).")
-    return True, msg
-
-
-def build_rmskin_bytes(rm_cfg, server_url, api_token):
-    ver = get_app_version()
-    rmskin_ini = f"[rmskin]\r\nName=tbrPRO\r\nAuthor=tbr PRO\r\nVersion={ver}\r\nMinimumRainmeter=4.5.0\r\nLoadType=Skin\r\nLoad=tbrPRO\\tbrPRO.ini\r\n"
-    ini_text = generate_rainmeter_ini(rm_cfg, server_url, api_token)
-    font_fname, font_bytes = collect_font_bytes(rm_cfg.get('font_name', 'Segoe UI'))
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr('RMSKIN.ini', rmskin_ini.encode('utf-8-sig'))
-        zf.writestr('Skins/tbrPRO/tbrPRO.ini', ini_text.encode('utf-8-sig'))
-        if font_fname and font_bytes:
-            zf.writestr(f'Skins/tbrPRO/@Resources/Fonts/{font_fname}', font_bytes)
-
-    zip_bytes = buf.getvalue()
-    footer = struct.pack('<Q', len(zip_bytes)) + b'\x00' + b'RMSKIN\x00'
-    return zip_bytes + footer, f"tbrPRO_{ver}.rmskin"
+print(f"✅ Все {len(REQUIRED_FILES)} файлов на месте!")
+try:
+    import web.app  # noqa: F401
+    import main     # noqa: F401
+    print("✅ Тестовый импорт web.app и main прошёл успешно! Можно собирать .exe через build.bat.")
+except Exception as e:
+    print(f"❌ Ошибка импорта: {e}")
+    sys.exit(1)
 ```
 
 ---
 
-Закидывай в `patch.md`, прогоняй `python apply_patch.py`, проверяй `python v`, перезапускай `tbr` и нажимай **«⚡ Установить в Rainmeter»**!  
-Теперь виджет жёстко зафиксирован по вычисленной высоте, без единой формулы в `MaxValue`, с `?format=ini&token=...` без редиректов и на чистом нативном `WebParser`. Жду скрин рабочего стола! 🚀
+Закидывай в `patch.md`, прогоняй `python apply_patch.py` и `python v`, перезапускай `tbr` и заходи во вкладку **«Инструменты → Виджет для рабочего стола (Rainmeter)»**!  
+Теперь конструктор виджета по гибкости встал в один ряд с вкладкой «Аналитика»: выбирай любые шрифты, строй градиенты под обои, крути логарифмическую шкалу `log10` и порядок блоков, сохраняй пресеты и жми **«⚡ Установить в Rainmeter»**! 🚀

@@ -1,13 +1,13 @@
-<!-- Конструктор десктопного виджета Rainmeter (4 графика) -->
+<!-- Конструктор десктопного виджета Rainmeter (кастомизация уровня Аналитики) -->
 <div class="card admin-only" id="rainmeter-card" style="grid-column: 1 / -1;">
     <div class="row-between mb-8">
         <div class="row-gap" style="flex-wrap:wrap;">
             <div class="card-title" style="margin:0;">🖥️ ВИДЖЕТ ДЛЯ РАБОЧЕГО СТОЛА (RAINMETER)</div>
             <span id="rm-env-badge" class="badge badge-pause">Проверка...</span>
-            <span id="rm-viewer-badge" class="badge badge-dl" title="В конфиг вшивается только read-only токен Viewer">🔒 Токен: Viewer</span>
+            <span id="rm-viewer-badge" class="badge badge-dl" title="В скин вшивается только read-only токен Viewer">🔒 Токен: Viewer</span>
         </div>
         <div class="row-gap" style="flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-xs" onclick="prepareRainmeterParts()">🔎 Проверить и скачать недостающие части</button>
+            <button class="btn btn-secondary btn-xs" onclick="prepareRainmeterParts()">🔎 Проверить шрифты и окружение</button>
             <button id="rm-btn-launch-inst" class="btn btn-xs hidden" onclick="launchRainmeterExe()">🚀 Запустить установщик</button>
             <button id="rm-btn-install" class="btn btn-xs" onclick="installRainmeterLocal()">⚡ Установить в Rainmeter</button>
             <button class="btn btn-secondary btn-xs" onclick="downloadRmskinPkg()">📦 Скачать .rmskin</button>
@@ -18,46 +18,71 @@
         Проверка окружения Rainmeter...
     </div>
 
+    <!-- Панель быстрых пресетов темы и сохранённых пресетов -->
+    <div class="row-between mb-10" style="background:var(--bg-input); padding:8px 10px; border-radius:6px; border:1px solid var(--border);">
+        <div class="row-gap" style="flex-wrap:wrap;">
+            <span class="lbl-xs">🎨 Темы:</span>
+            <button class="btn btn-secondary btn-xs" onclick="applyRmThemePreset('dark')">Dark</button>
+            <button class="btn btn-secondary btn-xs" onclick="applyRmThemePreset('light')">Light</button>
+            <button class="btn btn-secondary btn-xs" onclick="applyRmThemePreset('oled')">OLED</button>
+            <button class="btn btn-secondary btn-xs" onclick="syncRmThemeMode()">Взять тему дашборда</button>
+        </div>
+        <div class="row-gap" style="flex-wrap:wrap;">
+            <select id="rm-presets-select" class="form-control" style="width:145px; padding:2px 6px; font-size:11px;" onchange="loadChosenRmPreset(this.value)"><option value="">-- Пресеты виджета --</option></select>
+            <button class="btn btn-secondary btn-xs" onclick="saveNewRmPreset()">💾 Сохранить пресет</button>
+            <button class="btn btn-danger btn-xs" onclick="deleteChosenRmPreset()">🗑️</button>
+        </div>
+    </div>
+
     <div class="tuner-columns-grid">
-        <!-- Левая колонка: Настройки 4 графиков и оформления -->
+        <!-- Левая колонка: Настройки макета, типографики, математики и графиков -->
         <div class="tuner-box">
             <div class="row-between mb-8">
-                <span class="lbl-sm" style="margin:0; font-weight:700;">⚙️ МАКЕТ И 4 ГРАФИКА</span>
+                <span class="lbl-sm" style="margin:0; font-weight:700;">📐 МАКЕТ И ТИПОГРАФИКА</span>
                 <button class="btn btn-xs" onclick="saveRainmeterCfg()">💾 Сохранить</button>
             </div>
 
             <div class="tuner-fields-row mb-8">
-                <div class="tuner-field grow-1">
-                    <span class="lbl-micro">Макет размера</span>
-                    <select id="rm-layout" class="form-control" onchange="onRmLayoutPresetChange()">
-                        <option value="compact">Компактный (скорость + диск)</option>
-                        <option value="standard">Стандартный (+ канал, qB, тюнер)</option>
-                        <option value="radar">Расширенный (все 4 графика)</option>
-                    </select>
-                </div>
-                <div class="tuner-field">
-                    <span class="lbl-micro">Единицы скорости</span>
-                    <select id="rm-speed-unit" class="form-control" onchange="onRmCfgChange()">
-                        <option value="mbs">МБ/с (MiB/s)</option>
-                        <option value="mbps">Мбит/с (Mbit/s)</option>
-                    </select>
-                </div>
+                <div class="tuner-field"><span class="lbl-micro">Ширина: <b id="rm-width-lbl">350 px</b></span><input id="rm-width" type="range" min="240" max="650" value="350" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Сетка</span><select id="rm-columns" class="form-control" onchange="onRmCfgChange()"><option value="1">1 колонка</option><option value="2">2 колонки (широкий)</option></select></div>
+                <div class="tuner-field grow-1"><span class="lbl-micro">Шрифт (18 вариантов)</span><select id="rm-font" class="form-control" onchange="onRmCfgChange()"></select></div>
             </div>
 
-            <div class="row-wrap mb-8" style="gap:10px;">
-                <label class="lbl-xs pointer"><input id="rm-show-speed" type="checkbox" checked onchange="onRmCfgChange()"> Цифры Up/DL</label>
-                <label class="lbl-xs pointer"><input id="rm-show-qb" type="checkbox" checked onchange="onRmCfgChange()"> Статус qB</label>
-                <label class="lbl-xs pointer"><input id="rm-show-tuner" type="checkbox" checked onchange="onRmCfgChange()"> Авто-тюнер</label>
+            <div class="tuner-fields-row mb-8">
+                <div class="tuner-field"><span class="lbl-micro">Заголовок: <b id="rm-fs-title-lbl">12 px</b></span><input id="rm-fs-title" type="range" min="9" max="20" value="12" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Цифры: <b id="rm-fs-val-lbl">11 px</b></span><input id="rm-fs-val" type="range" min="9" max="18" value="11" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Подписи: <b id="rm-fs-small-lbl">9 px</b></span><input id="rm-fs-small" type="range" min="7" max="15" value="9" oninput="onRmCfgChange()"></div>
             </div>
 
+            <div class="tuner-section-title">ЦВЕТА И ДВУХЦВЕТНЫЕ ГРАДИЕНТЫ</div>
             <div class="tuner-box mb-8" style="background:rgba(0,0,0,0.16); padding:8px;">
-                <div class="row-between mb-6" style="gap:8px;">
+                <div class="row-between mb-6">
+                    <label class="lbl-xs pointer"><input id="rm-bg-grad-en" type="checkbox" onchange="onRmCfgChange()"> <b>Градиент фона</b></label>
+                    <div class="row-gap"><span class="lbl-micro">Угол: <b id="rm-bg-angle-lbl">180°</b></span><input id="rm-bg-angle" type="range" min="0" max="360" value="180" style="width:70px;" oninput="onRmCfgChange()"></div>
+                </div>
+                <div class="tuner-fields-row mb-6">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет 1</span><input id="rm-bg-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#1A1A20" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет 2</span><input id="rm-bg-color2" type="color" class="form-control" style="height:28px; padding:2px;" value="#0D0D12" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Текст</span><input id="rm-txt-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#FFFFFF" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Акцент</span><input id="rm-acc-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
+                </div>
+                <div class="tuner-fields-row align-end">
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Прозрачность: <b id="rm-opacity-lbl">88%</b></span><input id="rm-opacity" type="range" min="0" max="100" value="88" oninput="onRmCfgChange()"></div>
+                    <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:5px;"><input id="rm-frosted" type="checkbox" checked onchange="onRmCfgChange()"> Матовое стекло</label>
+                </div>
+            </div>
+
+            <div class="tuner-section-title">АНАЛИТИЧЕСКАЯ МАТЕМАТИКА И 4 ГРАФИКА</div>
+            <!-- Блок График 1 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6">
                     <label class="lbl-xs pointer"><input id="rm-show-graph" type="checkbox" checked onchange="onRmCfgChange()"> <b>1. Живая скорость (Up + DL)</b></label>
                     <label class="lbl-xs pointer"><input id="rm-graph-grid" type="checkbox" checked onchange="onRmCfgChange()"> Сетка</label>
                 </div>
                 <div class="tuner-fields-row mb-6">
-                    <div class="tuner-field grow-1"><span class="lbl-micro">Режим</span><select id="rm-graph-mode" class="form-control" onchange="onRmCfgChange()"><option value="up_dl">Up &amp; DL (двойной)</option><option value="up">Только отдача (Up)</option></select></div>
-                    <div class="tuner-field grow-1"><span class="lbl-micro">Высота: <b id="rm-graph-h-lbl">56 px</b></span><input id="rm-graph-h" type="range" min="40" max="120" value="56" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Единицы</span><select id="rm-speed-unit" class="form-control" onchange="onRmCfgChange()"><option value="mib">MiB/s (1024)</option><option value="mbs">MB/s (1000)</option><option value="mbps">Mbit/s (Сеть)</option></select></div>
+                    <div class="tuner-field"><span class="lbl-micro">Знаков</span><select id="rm-speed-prec" class="form-control" onchange="onRmCfgChange()"><option value="0">0</option><option value="1">1</option><option value="2" selected>2</option></select></div>
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Высота: <b id="rm-graph-h-lbl">56 px</b></span><input id="rm-graph-h" type="range" min="30" max="120" value="56" oninput="onRmCfgChange()"></div>
                 </div>
                 <div class="tuner-fields-row">
                     <div class="tuner-field"><span class="lbl-micro">Цвет Up</span><input id="rm-graph-up-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
@@ -66,58 +91,72 @@
                 </div>
             </div>
 
-            <div class="tuner-box mb-8" style="background:rgba(0,0,0,0.16); padding:8px;">
-                <div class="tuner-fields-row mb-6">
-                    <label class="lbl-xs pointer grow-1"><input id="rm-show-24h" type="checkbox" checked onchange="onRmCfgChange()"> <b>2. Динамика 24ч (бары)</b></label>
-                    <div class="tuner-field"><span class="lbl-micro">Высота: <b id="rm-24h-h-lbl">40 px</b></span><input id="rm-24h-h" type="range" min="25" max="100" value="40" oninput="onRmCfgChange()"></div>
-                    <div class="tuner-field"><span class="lbl-micro">Цвет 24ч</span><input id="rm-24h-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#9B59B6" oninput="onRmCfgChange()"></div>
-                </div>
-                <div class="row-wrap mb-6" style="gap:12px;">
-                    <label class="lbl-xs pointer"><input id="rm-show-chan" type="checkbox" checked onchange="onRmCfgChange()"> <b>3a. Шкала канала %</b></label>
-                    <label class="lbl-xs pointer"><input id="rm-show-disk" type="checkbox" checked onchange="onRmCfgChange()"> <b>3b. Шкала диска</b></label>
+            <!-- Блок График 2 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6">
+                    <label class="lbl-xs pointer"><input id="rm-show-24h" type="checkbox" checked onchange="onRmCfgChange()"> <b>2. Динамика 24ч (столбики)</b></label>
+                    <div class="row-gap"><span class="lbl-micro">Шкала:</span><select id="rm-scale-24h" class="form-control" style="width:75px; padding:2px 4px; font-size:11px;" onchange="onRmCfgChange()"><option value="lin">Линейн.</option><option value="log10">Log10</option></select></div>
                 </div>
                 <div class="tuner-fields-row">
-                    <label class="lbl-xs pointer grow-1"><input id="rm-show-top5" type="checkbox" checked onchange="onRmCfgChange()"> <b>4. Топ-5 + Остальные</b></label>
-                    <div class="tuner-field grow-1"><span class="lbl-micro">Группировка</span><select id="rm-top-group" class="form-control" onchange="onRmCfgChange()"><option value="torrents">По раздачам</option><option value="trackers">По трекерам</option><option value="tags">По тегам</option></select></div>
-                    <div class="tuner-field"><span class="lbl-micro">Цвет баров</span><input id="rm-top-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#F39C12" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Высота: <b id="rm-24h-h-lbl">40 px</b></span><input id="rm-24h-h" type="range" min="20" max="90" value="40" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет 24ч</span><input id="rm-24h-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#9B59B6" oninput="onRmCfgChange()"></div>
                 </div>
             </div>
 
-            <div class="tuner-section-title">ВНЕШНИЙ ВИД И ПОВЕДЕНИЕ</div>
-            <div class="tuner-fields-row mb-8">
-                <div class="tuner-field grow-1"><span class="lbl-micro">Цвета</span><select id="rm-theme-mode" class="form-control" onchange="syncRmThemeMode()"><option value="custom">Свои</option><option value="sync">Тема tbr</option></select></div>
-                <div class="tuner-field"><span class="lbl-micro">Фон</span><input id="rm-bg-color" type="color" class="form-control" style="height:30px; padding:2px;" value="#1A1A20" oninput="onRmCfgChange()"></div>
-                <div class="tuner-field"><span class="lbl-micro">Текст</span><input id="rm-txt-color" type="color" class="form-control" style="height:30px; padding:2px;" value="#FFFFFF" oninput="onRmCfgChange()"></div>
-                <div class="tuner-field"><span class="lbl-micro">Акцент</span><input id="rm-acc-color" type="color" class="form-control" style="height:30px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
+            <!-- Блок График 3 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-wrap mb-6" style="gap:10px;">
+                    <label class="lbl-xs pointer"><input id="rm-show-chan" type="checkbox" checked onchange="onRmCfgChange()"> <b>3a. Канал %</b></label>
+                    <label class="lbl-xs pointer"><input id="rm-show-disk" type="checkbox" checked onchange="onRmCfgChange()"> <b>3b. Диск</b></label>
+                    <div class="row-gap" style="margin-left:auto;"><span class="lbl-micro">Толщина баров: <b id="rm-bar-th-lbl">5 px</b></span><input id="rm-bar-th" type="range" min="3" max="14" value="5" style="width:60px;" oninput="onRmCfgChange()"></div>
+                </div>
+                <div class="tuner-fields-row">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет канала</span><input id="rm-chan-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#2ECC71" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Цвет диска</span><input id="rm-disk-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#E67E22" oninput="onRmCfgChange()"></div>
+                </div>
             </div>
 
-            <div class="tuner-fields-row mb-8 align-end">
-                <div class="tuner-field grow-1"><span class="lbl-micro">Прозрачность фона: <b id="rm-opacity-lbl">88%</b></span><input id="rm-opacity" type="range" min="0" max="100" value="88" oninput="onRmCfgChange()"></div>
-                <label class="row-gap pointer lbl-xs no-wrap" style="padding-bottom:6px;"><input id="rm-frosted" type="checkbox" checked onchange="onRmCfgChange()"> Матовое стекло (Win10/11)</label>
+            <!-- Блок График 4 -->
+            <div class="tuner-box mb-6" style="background:rgba(0,0,0,0.16); padding:8px;">
+                <div class="row-between mb-6">
+                    <label class="lbl-xs pointer"><input id="rm-show-top5" type="checkbox" checked onchange="onRmCfgChange()"> <b>4. Топ-N + Остальные</b></label>
+                    <div class="row-gap"><span class="lbl-micro">Шкала:</span><select id="rm-scale-top" class="form-control" style="width:75px; padding:2px 4px; font-size:11px;" onchange="onRmCfgChange()"><option value="lin">Линейн.</option><option value="log10">Log10</option></select></div>
+                </div>
+                <div class="tuner-fields-row mb-6">
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Количество раздач (N): <b id="rm-top-n-lbl">5</b></span><input id="rm-top-n" type="range" min="3" max="10" value="5" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field grow-1"><span class="lbl-micro">Группировка</span><select id="rm-top-group" class="form-control" onchange="onRmCfgChange()"><option value="torrents">По раздачам</option><option value="trackers">По трекерам</option><option value="tags">По тегам</option></select></div>
+                </div>
+                <div class="tuner-fields-row align-end">
+                    <div class="tuner-field"><span class="lbl-micro">Цвет баров</span><input id="rm-top-col" type="color" class="form-control" style="height:28px; padding:2px;" value="#F39C12" oninput="onRmCfgChange()"></div>
+                    <div class="tuner-field"><span class="lbl-micro">Толщина баров: <b id="rm-top-th-lbl">3 px</b></span><input id="rm-top-th" type="range" min="2" max="10" value="3" oninput="onRmCfgChange()"></div>
+                    <label class="row-gap pointer lbl-xs no-wrap grow-1" style="padding-bottom:5px;"><input id="rm-show-other" type="checkbox" checked onchange="onRmCfgChange()"> Строка "Остальные"</label>
+                </div>
             </div>
 
+            <!-- Конструктор порядка блоков -->
+            <div class="tuner-section-title">ДИРИЖЁР ПОРЯДКА БЛОКОВ (↑ / ↓)</div>
+            <div id="rm-blocks-order-list" class="col-gap mb-8" style="gap:4px;"></div>
+
+            <!-- Геометрия рамки и отступы -->
+            <div class="tuner-section-title">РАМКА И ОТСТУПЫ</div>
             <div class="tuner-fields-row mb-8">
                 <div class="tuner-field"><span class="lbl-micro">Скругл.(px)</span><input id="rm-radius" type="number" min="0" max="30" value="12" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
-                <div class="tuner-field"><span class="lbl-micro">Отступы</span><input id="rm-padding" type="number" min="4" max="32" value="12" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
-                <div class="tuner-field grow-1"><span class="lbl-micro">Шрифт</span><select id="rm-font" class="form-control" onchange="onRmCfgChange()"><option>Segoe UI</option><option>Consolas</option><option>Arial</option><option>Verdana</option><option>Tahoma</option></select></div>
-                <div class="tuner-field"><span class="lbl-micro">Размер</span><input id="rm-font-size" type="number" min="8" max="18" value="10" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Отступы(px)</span><input id="rm-padding" type="number" min="4" max="32" value="12" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Цвет рамки</span><input id="rm-bdr-color" type="color" class="form-control" style="height:28px; padding:2px;" value="#FFFFFF" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Рамка px</span><input id="rm-bdr-width" type="number" min="0" max="4" value="1" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
+                <div class="tuner-field"><span class="lbl-micro">Опрос (с)</span><input id="rm-poll-sec" type="number" min="1" max="10" value="2" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
             </div>
-
-            <div class="tuner-fields-row mb-8">
-                <div class="tuner-field"><span class="lbl-micro">Опрос (1..10с)</span><input id="rm-poll-sec" type="number" min="1" max="10" value="2" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
-                <div class="tuner-field"><span class="lbl-micro">Порог диска(GiB)</span><input id="rm-disk-warn" type="number" min="0" value="20" class="form-control tuner-num-input" oninput="onRmCfgChange()"></div>
-                <div class="tuner-field grow-1"><span class="lbl-micro">URL сервера (пусто = авто 127.0.0.1)</span><input id="rm-server-url" class="form-control" placeholder="http://127.0.0.1:5000"></div>
-            </div>
+            <div class="form-group mb-4"><span class="lbl-micro">URL сервера (пусто = авто http://127.0.0.1:5000)</span><input id="rm-server-url" class="form-control" placeholder="http://127.0.0.1:5000"></div>
         </div>
 
-        <!-- Правая колонка: Живое предпросмотр-окно поверх обоев -->
+        <!-- Правая колонка: Интерактивное Live Preview -->
         <div class="tuner-box">
             <div class="row-between mb-8">
-                <span class="lbl-sm" style="margin:0; font-weight:700;">🖼️ ЖИВОЕ ПРЕВЬЮ (4 ГРАФИКА НА РАБОЧЕМ СТОЛЕ)</span>
-                <span class="lbl-xs muted-text">Обновляется мгновенно</span>
+                <span class="lbl-sm" style="margin:0; font-weight:700;">🖼️ ЖИВОЕ ПРЕВЬЮ НА РАБОЧЕМ СТОЛЕ</span>
+                <span class="lbl-xs muted-text">Мгновенный рендер</span>
             </div>
-            <div id="rm-preview-wallpaper" style="flex:1; min-height:360px; border-radius:8px; padding:18px; display:flex; align-items:center; justify-content:center; background: radial-gradient(circle at 20% 20%, #1e3a5f 0%, #0f172a 45%, #311042 100%); border:1px solid var(--border); overflow:hidden;">
-                <div id="rm-preview-box" style="width:350px; border:1px solid rgba(255,255,255,0.14); transition:all 0.15s ease;"></div>
+            <div id="rm-preview-wallpaper" style="flex:1; min-height:480px; border-radius:8px; padding:18px; display:flex; align-items:center; justify-content:center; background: radial-gradient(circle at 20% 20%, #1e3a5f 0%, #0f172a 45%, #311042 100%); border:1px solid var(--border); overflow:auto;">
+                <div id="rm-preview-box" style="border:1px solid rgba(255,255,255,0.18); transition:all 0.12s ease;"></div>
             </div>
         </div>
     </div>

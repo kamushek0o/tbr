@@ -1,4 +1,5 @@
 # core/desktop_snapshot.py
+import math
 import time
 import datetime
 import threading
@@ -25,29 +26,29 @@ _SNAPSHOT = {
     'alert_level': 'ok', 'alert_text': 'Ожидание...',
     'h_max_gb': 0.0,
     'top_group_by': 'torrents', 'top_total_gb': 0.0,
-    'other_gb': 0.0, 'other_pct': 0.0,
+    'other_gb': 0.0, 'other_pct': 0.0, 'other_norm': 0.0,
     'updated_ts': 0,
 }
 for _i in range(24):
     _SNAPSHOT[f'h{_i}'] = 0.0
-for _i in range(1, 6):
+for _i in range(1, 11):
     _SNAPSHOT[f'top{_i}_name'] = '-'
     _SNAPSHOT[f'top{_i}_gb'] = 0.0
     _SNAPSHOT[f'top{_i}_pct'] = 0.0
+    _SNAPSHOT[f'top{_i}_norm'] = 0.0
 
 _HOURLY_CACHE_TS = 0.0
 _HOURLY_BUCKETS = [0.0] * 24
 _HOURLY_MAX_GB = 0.0
-
-_TOP5_CACHE_TS = 0.0
-_TOP5_CACHE_GRP = ''
-_TOP5_CACHE_DATA = None
+_TOP10_CACHE_TS = 0.0
+_TOP10_CACHE_GRP = ''
+_TOP10_CACHE_DATA = None
 
 
 def _refresh_24h_buckets_if_due():
     global _HOURLY_CACHE_TS, _HOURLY_BUCKETS, _HOURLY_MAX_GB
     now = time.time()
-    if (now - _HOURLY_CACHE_TS) < 60.0:
+    if (now - _HOURLY_CACHE_TS) < 30.0:
         return _HOURLY_BUCKETS, _HOURLY_MAX_GB
     _HOURLY_CACHE_TS = now
     try:
@@ -74,17 +75,32 @@ def _refresh_24h_buckets_if_due():
             prev = r
         max_b = max(raw_bytes) if raw_bytes else 0.0
         _HOURLY_MAX_GB = round(max_b / (1024 ** 3), 2)
-        _HOURLY_BUCKETS = [round((b / max_b) * 100.0, 1) if max_b > 0 else 0.0 for b in raw_bytes]
+        try:
+            rm_c = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}')
+        except Exception:
+            rm_c = {}
+        is_log = (rm_c.get('scale_24h') == 'log10')
+        max_log = math.log10(1.0 + max_b) if max_b > 0 else 1.0
+
+        buckets = []
+        for b in raw_bytes:
+            if max_b <= 0:
+                buckets.append(0.0)
+            elif is_log:
+                buckets.append(round((math.log10(1.0 + max(0.0, b)) / max_log) * 100.0, 1))
+            else:
+                buckets.append(round((b / max_b) * 100.0, 1))
+        _HOURLY_BUCKETS = buckets
     except Exception:
         pass
     return _HOURLY_BUCKETS, _HOURLY_MAX_GB
 
 
-def _compute_top5_cached(live, group_by):
-    global _TOP5_CACHE_TS, _TOP5_CACHE_GRP, _TOP5_CACHE_DATA
+def _compute_top10_cached(live, group_by):
+    global _TOP10_CACHE_TS, _TOP10_CACHE_GRP, _TOP10_CACHE_DATA
     now = time.time()
-    if _TOP5_CACHE_DATA is not None and _TOP5_CACHE_GRP == group_by and (now - _TOP5_CACHE_TS) < 30.0:
-        return _TOP5_CACHE_DATA
+    if _TOP10_CACHE_DATA is not None and _TOP10_CACHE_GRP == group_by and (now - _TOP10_CACHE_TS) < 30.0:
+        return _TOP10_CACHE_DATA
 
     hidden = get_hidden_hashes(live) if live else set()
     vault_tags = set(get_vault_settings().get('tags') or [])
@@ -105,33 +121,45 @@ def _compute_top5_cached(live, group_by):
             key = t_list[0] if t_list else 'Без тега'
         else:
             key = str(v.get('name') or h)
-
         buckets[key] = buckets.get(key, 0) + up
 
     total_b = sum(buckets.values())
     sorted_b = sorted(buckets.items(), key=lambda x: x[1], reverse=True)
-    top5 = sorted_b[:5]
-    rest_b = sum(x[1] for x in sorted_b[5:])
+    top10 = sorted_b[:10]
+    rest_b = sum(x[1] for x in sorted_b[10:])
+    max_val = top10[0][1] if top10 else 1.0
+
+    try:
+        rm_c = json.loads(cfg.get('Rainmeter_Config_JSON', '{}') or '{}')
+    except Exception:
+        rm_c = {}
+    is_log = (rm_c.get('scale_top') == 'log10')
+    max_log = math.log10(1.0 + max_val) if max_val > 0 else 1.0
 
     res = {'top_total_gb': round(total_b / (1024 ** 3), 1)}
-    for i in range(1, 6):
-        if i - 1 < len(top5):
-            nm, val = top5[i - 1]
+    for i in range(1, 11):
+        if i - 1 < len(top10):
+            nm, val = top10[i - 1]
             clean_nm = str(nm).replace('\r', ' ').replace('\n', ' ').replace('=', '-').replace('"', "'").strip()[:34]
             res[f'top{i}_name'] = clean_nm or '-'
             res[f'top{i}_gb'] = round(val / (1024 ** 3), 1)
             res[f'top{i}_pct'] = round((val / total_b) * 100.0, 1) if total_b > 0 else 0.0
+            norm = (math.log10(1.0 + val) / max_log * 100.0) if is_log else ((val / max_val) * 100.0)
+            res[f'top{i}_norm'] = round(min(100.0, max(2.0, norm)), 1)
         else:
             res[f'top{i}_name'] = '-'
             res[f'top{i}_gb'] = 0.0
             res[f'top{i}_pct'] = 0.0
+            res[f'top{i}_norm'] = 0.0
 
     res['other_gb'] = round(rest_b / (1024 ** 3), 1)
     res['other_pct'] = round((rest_b / total_b) * 100.0, 1) if total_b > 0 else 0.0
+    other_norm = (math.log10(1.0 + rest_b) / max_log * 100.0) if is_log else ((rest_b / max_val) * 100.0)
+    res['other_norm'] = round(min(100.0, max(2.0, other_norm)), 1) if rest_b > 0 else 0.0
 
-    _TOP5_CACHE_TS = now
-    _TOP5_CACHE_GRP = group_by
-    _TOP5_CACHE_DATA = res
+    _TOP10_CACHE_TS = now
+    _TOP10_CACHE_GRP = group_by
+    _TOP10_CACHE_DATA = res
     return res
 
 
@@ -165,7 +193,7 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
 
     grp = top_group_by if top_group_by in ('torrents', 'trackers', 'tags') else _SNAPSHOT.get('top_group_by', 'torrents')
     h_buckets, h_max_gb = _refresh_24h_buckets_if_due()
-    top_data = _compute_top5_cached(live, grp)
+    top_data = _compute_top10_cached(live, grp)
 
     up_mib = round(up_bps / (1024 * 1024), 2)
     dl_mib = round(dl_bps / (1024 * 1024), 2)
@@ -173,7 +201,7 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
     snap = {
         'qb_status': qb_st, 'qb_port': int(port or 0),
         'up_mib': up_mib, 'dl_mib': dl_mib,
-        'up_mbs': up_mib, 'dl_mbs': dl_mib,
+        'up_mbs': round(up_bps / 1_000_000.0, 2), 'dl_mbs': round(dl_bps / 1_000_000.0, 2),
         'up_mbps': round((up_bps * 8) / 1_000_000.0, 1), 'dl_mbps': round((dl_bps * 8) / 1_000_000.0, 1),
         'channel_cap_mbps': cap_mbps, 'channel_cap_mbs': cap_mbs,
         'channel_pct': round(float((tel or {}).get('channel_pct') or 0.0), 1),
