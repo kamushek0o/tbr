@@ -81,7 +81,10 @@ def resolve_log_path(filename):
 def _resolve_request_profile(is_exposed):
     ip = get_client_ip()
     auth_hdr = request.headers.get('Authorization', '').strip()
-    token = auth_hdr[7:].strip() if auth_hdr.lower().startswith('bearer ') else request.headers.get('X-Auth-Token', '').strip()
+    token = (
+        auth_hdr[7:].strip() if auth_hdr.lower().startswith('bearer ')
+        else (request.headers.get('X-Auth-Token') or request.headers.get('X-API-Token') or request.args.get('token') or '').strip()
+    )
     if token:
         if not sessions_mgr.check_rate_limit(ip, bucket='api_token'):
             return None, True
@@ -133,7 +136,7 @@ def register_security(app):
                     return jsonify({'error': 'CSRF ошибка'}), 403
             return None
 
-        if is_exposed and not prof:
+        if (is_exposed or used_bearer) and not prof:
             if request.path.startswith('/api/'):
                 return jsonify({'error': 'Требуется авторизация'}), 401
             return redirect('/login')

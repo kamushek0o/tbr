@@ -2,6 +2,7 @@
 import os
 import urllib.parse
 from flask import Blueprint, request, jsonify, Response, g
+from utils.config import cfg
 from core.desktop_snapshot import get_desktop_snapshot, format_desktop_kv
 from core.profiles_db import profiles_db
 from core.rainmeter_env import (
@@ -33,19 +34,22 @@ def _get_safe_viewer_token():
     return '', ''
 
 
-def _resolve_server_url(cfg_obj):
+def _resolve_server_url(cfg_obj, prefer_local=False):
     u = str(cfg_obj.get('server_url') or '').strip().rstrip('/')
     if not u.startswith(('http://', 'https://')):
+        if prefer_local:
+            port = cfg.getint('Web_Port', 5000)
+            return f"http://127.0.0.1:{port}"
         u = request.host_url.rstrip('/')
     return u.replace('://0.0.0.0', '://127.0.0.1').replace('://*', '://127.0.0.1')
 
 
 @rainmeter_bp.route('/api/widget/desktop')
 def api_widget_desktop():
-    """Лёгкий эндпоинт для Rainmeter (format=kv|ini) и превью (JSON): читает строго из RAM."""
+    """Лёгкий эндпоинт для Rainmeter (format=ini|kv) и превью (JSON): читает строго из RAM."""
     snap = get_desktop_snapshot()
     fmt = request.args.get('format', 'json').lower()
-    if fmt in ('kv', 'ini', 'txt', 'text'):
+    if fmt in ('ini', 'kv', 'txt', 'text'):
         return Response(
             format_desktop_kv(snap),
             mimetype='text/plain; charset=utf-8',
@@ -120,7 +124,7 @@ def api_rainmeter_install():
     d = request.get_json(silent=True) or {}
     rm_cfg = save_rm_config(d) if d else get_saved_rm_config()
     token, _ = _get_safe_viewer_token()
-    ok, msg = install_rainmeter_local(rm_cfg, _resolve_server_url(rm_cfg), token)
+    ok, msg = install_rainmeter_local(rm_cfg, _resolve_server_url(rm_cfg, prefer_local=True), token)
     if ok:
         app_state_db.add_audit_event('system', 'Установка Rainmeter скина', msg, actor='admin')
     return jsonify({'success': ok, 'message': msg, 'env': check_rainmeter_env()}), (200 if ok else 400)
@@ -132,7 +136,7 @@ def api_rainmeter_download_rmskin():
         return "Только для Admin", 403
     rm_cfg = get_saved_rm_config()
     token, _ = _get_safe_viewer_token()
-    raw_bytes, fname = build_rmskin_bytes(rm_cfg, _resolve_server_url(rm_cfg), token)
+    raw_bytes, fname = build_rmskin_bytes(rm_cfg, _resolve_server_url(rm_cfg, prefer_local=False), token)
     return Response(
         raw_bytes,
         mimetype='application/octet-stream',

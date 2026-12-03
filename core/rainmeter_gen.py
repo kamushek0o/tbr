@@ -12,8 +12,8 @@ from core.rainmeter_env import (
     collect_font_bytes, ensure_skin_fonts, refresh_rainmeter_cli
 )
 from core.rainmeter_templates import (
-    wp_child, build_chart1_histogram, build_chart2_24h_bars,
-    build_chart3_gauges, build_chart4_top5
+    wp_child, build_chart1_block, build_chart2_block,
+    build_chart3_block, build_chart4_block
 )
 
 DEFAULT_RM_CONFIG = {
@@ -116,10 +116,12 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
     c.update(rm_cfg or {})
     layout = c['layout'] if c['layout'] in ('compact', 'standard', 'radar') else 'standard'
     is_mbps = (c['speed_unit'] == 'mbps')
-    unit_lbl, sp_suf = ('Mbit/s', 'mbps') if is_mbps else ('MiB/s', 'mbs')
+    unit_lbl, sp_suf = ('Mbit/s', 'mbps') if is_mbps else ('MiB/s', 'mib')
 
     w = 270 if layout == 'compact' else (315 if layout == 'standard' else 350)
     pad, rad, fs = int(c['padding']), int(c['border_radius']), int(c['font_size'])
+    line_h, small_h = fs + 7, max(8, fs - 1) + 6
+
     bg_alpha = int(round((int(c['bg_opacity']) / 100.0) * 255))
     gr_alpha = int(round((int(c['graph_opacity']) / 100.0) * 255))
     cap_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
@@ -134,11 +136,7 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
     h24_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('graph_24h_color'), (155, 89, 182)))
     top_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('top_bar_color'), (243, 156, 18)))
 
-    lines = ["[Rainmeter]", "Update=1000", "AccurateText=1", "DynamicWindowSize=1"]
-    if c.get('frosted_glass'):
-        lines += ["Blur=1", f"BlurRegion=2,0,0,{w},#CURRENTCONFIGHEIGHT#,{rad}"]
-
-    lines += [
+    body = [
         "", "[Variables]",
         f"ServerURL={_normalize_rm_server_url(server_url)}", f"ApiToken={api_token}",
         f"FontName={c['font_name']}", f"FontSize={fs}", f"SkinW={w}", f"Pad={pad}", f"Radius={rad}",
@@ -149,69 +147,70 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
         f"Bar24hCol={h24_rgb},220", f"TopBarCol={top_rgb},220",
         f"PollSec={int(c['poll_sec'])}",
         "", "[MeasureWeb]", "Measure=Plugin", "Plugin=WebParser",
-        "URL=#ServerURL#/api/widget/desktop?format=kv",
+        "URL=#ServerURL#/api/widget/desktop?format=ini&token=#ApiToken#",
         "Header=Authorization: Bearer #ApiToken#",
         "CodePage=65001", "UpdateRate=#PollSec#",
         "RegExp=(?s)(.*)", "StringIndex=1",
         "FinishAction=[!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]",
         'OnConnectErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Нет связи с tbr"][!UpdateMeter *][!Redraw]',
         'OnDownloadErrorAction=[!SetOption MeasureAlertText Substitute ".*":"Ошибка HTTP tbr"][!UpdateMeter *][!Redraw]',
-        "", "[MeasureSkinH]", "Measure=Calc", "Formula=Max(120, [MeterBottomPad:Y])", "DynamicVariables=1",
         "", "[StyleText]", "FontFace=#FontName#", "FontSize=#FontSize#", "FontColor=#TxtCol#", "AntiAlias=1",
-        "", "[MeterBg]", "Meter=Shape", "X=0", "Y=0",
-        "Shape=Rectangle 1,1,(#SkinW#-2),([MeasureSkinH]-2),#Radius# | Fill Color #BgCol# | StrokeWidth 1 | Stroke Color 255,255,255,30",
-        "DynamicVariables=1",
-        "", "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", "Y=#Pad#",
-        f"Text=tbr PRO v{get_app_version()}", "FontColor=#AccCol#", "FontWeight=700", 'LeftMouseUpAction=["#ServerURL#"]',
     ]
 
+    y = pad
+    meters = [
+        "", "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", f"Y={y}",
+        f"Text=tbr PRO v{get_app_version()}", "FontColor=#AccCol#", "FontWeight=700", 'LeftMouseUpAction=["#ServerURL#"]',
+    ]
     if c.get('show_qb_status', True) and layout != 'compact':
-        lines += (
+        meters += (
             wp_child("MeasureQbStatus", "qb_status", "waiting")
             + wp_child("MeasureAlertText", "alert_text", "Ожидание...")
             + [
                 "[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText",
                 "MeasureName=MeasureQbStatus", "MeasureName2=MeasureAlertText",
-                "X=(#SkinW#-#Pad#)", "Y=#Pad#", "StringAlign=Right",
+                "X=(#SkinW#-#Pad#)", f"Y={y}", "StringAlign=Right",
                 "Text=%1 (%2)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}",
             ]
         )
+    y += line_h + 6
 
-    lines += build_chart1_histogram(c, sp_suf, cap_def)
-    if c.get('show_speed', True):
-        lines += [
-            "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureUp",
-            "X=#Pad#", "Y=8R", f"Text=UP: %1 {unit_lbl}", f"FontColor={_rgb_str(up_t)},255", "FontWeight=700",
-            "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureDl",
-            "X=(#SkinW#-#Pad#)", "Y=0r", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={_rgb_str(dl_t)},255",
-        ]
-        if c.get('show_graph', True):
-            # Переставляем MeterGraphBg/MeterGraph сразу после MeterDl, если цифры показаны
-            g_idx = lines.index("[MeterGraphBg]")
-            g_slice = lines[g_idx:g_idx + (10 if c.get('graph_grid', True) else 6) + (6 if c.get('graph_mode', 'up_dl') == 'up_dl' else 4)]
-            del lines[g_idx:g_idx + len(g_slice)]
-            lines += g_slice
+    blk1, y = build_chart1_block(c, sp_suf, cap_def, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t), y, line_h)
+    blk2, y = build_chart2_block(c, w, pad, fs, small_h, y)
+    meters += blk1 + blk2
 
-    lines += build_chart2_24h_bars(c, w, pad, fs)
     if layout != 'compact':
-        lines += build_chart3_gauges(c, fs, cap_mbps)
+        blk3, y = build_chart3_block(c, fs, small_h, line_h, cap_mbps, y)
+        meters += blk3
         if c.get('show_tuner', True):
-            lines += (
+            meters += (
                 wp_child("MeasureTunerName", "tuner_mode_name", "Выключен")
                 + wp_child("MeasureTunerSlots", "tuner_slots", "0")
                 + [
                     "[MeterTuner]", "Meter=String", "MeterStyle=StyleText",
                     "MeasureName=MeasureTunerName", "MeasureName2=MeasureTunerSlots",
-                    "X=#Pad#", "Y=6R", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+                    "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
                     "Text=Тюнер: %1 (%2 слотов)", "FontColor=#MutCol#", f"FontSize={max(8, fs - 1)}",
                 ]
             )
+            y += small_h + 7
     elif c.get('show_disk', True):
-        lines += build_chart3_gauges({'show_channel_bar': False, 'show_disk': True}, fs, cap_mbps)
+        blk3, y = build_chart3_block({'show_channel_bar': False, 'show_disk': True}, fs, small_h, line_h, cap_mbps, y)
+        meters += blk3
 
-    lines += build_chart4_top5(c, fs)
-    lines += ["[MeterBottomPad]", "Meter=String", "X=0", "Y=#Pad#R", "W=1", "H=1", "Text="]
-    return "\r\n".join(lines) + "\r\n"
+    blk4, y = build_chart4_block(c, fs, small_h, y)
+    meters += blk4
+    skin_h = max(60, y + pad - 4)
+
+    header = ["[Rainmeter]", "Update=1000", "AccurateText=1", f"SkinWidth={w}", f"SkinHeight={skin_h}"]
+    if c.get('frosted_glass'):
+        header += ["Blur=1", f"BlurRegion=2,0,0,{w},{skin_h},{rad}"]
+
+    bg_block = [
+        "", "[MeterBg]", "Meter=Shape", "X=0", "Y=0",
+        f"Shape=Rectangle 1,1,{w - 2},{skin_h - 2},{rad} | Fill Color #BgCol# | StrokeWidth 1 | Stroke Color 255,255,255,30",
+    ]
+    return "\r\n".join(header + body + bg_block + meters) + "\r\n"
 
 
 def install_rainmeter_local(rm_cfg, server_url, api_token):

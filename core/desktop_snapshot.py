@@ -10,13 +10,17 @@ from core.scheduler import MIN_DELTA_SEC
 
 _LOCK = threading.Lock()
 _cap_mbps_init = max(10, cfg.getint('Max_Channel_Mbps', 1000))
+_cap_mbs_init = round((_cap_mbps_init * 1_000_000) / 8.0 / (1024 * 1024), 2)
+
 _SNAPSHOT = {
     'qb_status': 'waiting', 'qb_port': 0,
-    'up_mbs': 0.0, 'dl_mbs': 0.0, 'up_mbps': 0.0, 'dl_mbps': 0.0,
+    'up_mib': 0.0, 'dl_mib': 0.0,
+    'up_mbs': 0.0, 'dl_mbs': 0.0,
+    'up_mbps': 0.0, 'dl_mbps': 0.0,
     'channel_cap_mbps': _cap_mbps_init,
-    'channel_cap_mbs': round((_cap_mbps_init * 1_000_000) / 8.0 / (1024 * 1024), 2),
+    'channel_cap_mbs': _cap_mbs_init,
     'channel_pct': 0.0,
-    'disk_path': '—', 'disk_free_gb': 0.0, 'disk_total_gb': 0.0, 'disk_free_pct': 0.0, 'disk_used_pct': 0.0,
+    'disk_path': '-', 'disk_free_gb': 0.0, 'disk_total_gb': 0.0, 'disk_free_pct': 0.0, 'disk_used_pct': 0.0,
     'tuner_mode': 'off', 'tuner_mode_name': 'Выключен', 'tuner_slots': 0,
     'alert_level': 'ok', 'alert_text': 'Ожидание...',
     'h_max_gb': 0.0,
@@ -27,13 +31,17 @@ _SNAPSHOT = {
 for _i in range(24):
     _SNAPSHOT[f'h{_i}'] = 0.0
 for _i in range(1, 6):
-    _SNAPSHOT[f'top{_i}_name'] = '—'
+    _SNAPSHOT[f'top{_i}_name'] = '-'
     _SNAPSHOT[f'top{_i}_gb'] = 0.0
     _SNAPSHOT[f'top{_i}_pct'] = 0.0
 
 _HOURLY_CACHE_TS = 0.0
 _HOURLY_BUCKETS = [0.0] * 24
 _HOURLY_MAX_GB = 0.0
+
+_TOP5_CACHE_TS = 0.0
+_TOP5_CACHE_GRP = ''
+_TOP5_CACHE_DATA = None
 
 
 def _refresh_24h_buckets_if_due():
@@ -72,7 +80,12 @@ def _refresh_24h_buckets_if_due():
     return _HOURLY_BUCKETS, _HOURLY_MAX_GB
 
 
-def _compute_top5_and_other(live, group_by):
+def _compute_top5_cached(live, group_by):
+    global _TOP5_CACHE_TS, _TOP5_CACHE_GRP, _TOP5_CACHE_DATA
+    now = time.time()
+    if _TOP5_CACHE_DATA is not None and _TOP5_CACHE_GRP == group_by and (now - _TOP5_CACHE_TS) < 30.0:
+        return _TOP5_CACHE_DATA
+
     hidden = get_hidden_hashes(live) if live else set()
     vault_tags = set(get_vault_settings().get('tags') or [])
     buckets = {}
@@ -104,17 +117,21 @@ def _compute_top5_and_other(live, group_by):
     for i in range(1, 6):
         if i - 1 < len(top5):
             nm, val = top5[i - 1]
-            clean_nm = str(nm).replace('\r', ' ').replace('\n', ' ').replace('=', '-').replace('"', "'")[:28]
-            res[f'top{i}_name'] = clean_nm or '—'
+            clean_nm = str(nm).replace('\r', ' ').replace('\n', ' ').replace('=', '-').replace('"', "'").strip()[:34]
+            res[f'top{i}_name'] = clean_nm or '-'
             res[f'top{i}_gb'] = round(val / (1024 ** 3), 1)
             res[f'top{i}_pct'] = round((val / total_b) * 100.0, 1) if total_b > 0 else 0.0
         else:
-            res[f'top{i}_name'] = '—'
+            res[f'top{i}_name'] = '-'
             res[f'top{i}_gb'] = 0.0
             res[f'top{i}_pct'] = 0.0
 
     res['other_gb'] = round(rest_b / (1024 ** 3), 1)
     res['other_pct'] = round((rest_b / total_b) * 100.0, 1) if total_b > 0 else 0.0
+
+    _TOP5_CACHE_TS = now
+    _TOP5_CACHE_GRP = group_by
+    _TOP5_CACHE_DATA = res
     return res
 
 
@@ -148,15 +165,19 @@ def update_desktop_snapshot(live, tr, tel, tuner_st, profiles_map, qb_up, port, 
 
     grp = top_group_by if top_group_by in ('torrents', 'trackers', 'tags') else _SNAPSHOT.get('top_group_by', 'torrents')
     h_buckets, h_max_gb = _refresh_24h_buckets_if_due()
-    top_data = _compute_top5_and_other(live, grp)
+    top_data = _compute_top5_cached(live, grp)
+
+    up_mib = round(up_bps / (1024 * 1024), 2)
+    dl_mib = round(dl_bps / (1024 * 1024), 2)
 
     snap = {
         'qb_status': qb_st, 'qb_port': int(port or 0),
-        'up_mbs': round(up_bps / (1024 * 1024), 2), 'dl_mbs': round(dl_bps / (1024 * 1024), 2),
+        'up_mib': up_mib, 'dl_mib': dl_mib,
+        'up_mbs': up_mib, 'dl_mbs': dl_mib,
         'up_mbps': round((up_bps * 8) / 1_000_000.0, 1), 'dl_mbps': round((dl_bps * 8) / 1_000_000.0, 1),
         'channel_cap_mbps': cap_mbps, 'channel_cap_mbs': cap_mbs,
         'channel_pct': round(float((tel or {}).get('channel_pct') or 0.0), 1),
-        'disk_path': str(disk.get('path') or '—').replace('=', '-'),
+        'disk_path': str(disk.get('path') or '-').replace('=', '-'),
         'disk_free_gb': free_gb, 'disk_total_gb': tot_gb, 'disk_free_pct': free_pct, 'disk_used_pct': used_pct,
         'tuner_mode': t_mode, 'tuner_mode_name': t_name.replace('=', '-'), 'tuner_slots': t_slots,
         'alert_level': al_lvl, 'alert_text': al_txt.replace('=', '-'),
@@ -181,10 +202,12 @@ def format_desktop_kv(snap=None):
     lines = []
     for k, v in data.items():
         if v is None:
-            clean_v = '—'
+            clean_v = '-'
+        elif isinstance(v, (int, float)):
+            clean_v = str(v)
         else:
             clean_v = str(v).replace('\r', ' ').replace('\n', ' ').strip()
-            if clean_v == '' or clean_v.lower() in ('none', 'null'):
-                clean_v = '—'
+            if not clean_v or clean_v.lower() in ('none', 'null'):
+                clean_v = '-'
         lines.append(f"{k}={clean_v}")
     return "\n".join(lines) + "\n"

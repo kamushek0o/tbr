@@ -1,6 +1,7 @@
 # core/rainmeter_env.py
 import os
 import json
+import time
 import shutil
 import tempfile
 import subprocess
@@ -209,7 +210,8 @@ def refresh_rainmeter_cli(rm_exe):
         return False
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     try:
-        subprocess.Popen([rm_exe, '!RefreshApp'], creationflags=flags)
+        subprocess.run([rm_exe, '!RefreshApp'], timeout=3.0, creationflags=flags)
+        time.sleep(0.35)
         subprocess.Popen([rm_exe, '!ActivateConfig', 'tbrPRO', 'tbrPRO.ini'], creationflags=flags)
         return True
     except Exception:
