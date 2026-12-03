@@ -44,12 +44,15 @@ def test_rainmeter_ini_generation():
 
 
 def test_win_cache_safety():
-    from core.win_cache_api import get_memory_breakdown, purge_windows_cache, IS_WINDOWS
+    import patcher_gui  # noqa: F401
+    from core.win_cache_api import get_memory_breakdown, purge_windows_cache, request_uac_elevation, IS_WINDOWS
     mem = get_memory_breakdown()
     assert isinstance(mem, dict) and 'free_mb' in mem and 'standby_mb' in mem
     if not IS_WINDOWS:
         ok, _, _ = purge_windows_cache()
         assert ok is False
+        ok_uac, _ = request_uac_elevation()
+        assert ok_uac is False
 
 
 def test_flask_endpoints():

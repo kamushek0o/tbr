@@ -1,6 +1,8 @@
 # core/win_cache_api.py
 import os
+import sys
 import ctypes
+import subprocess
 
 IS_WINDOWS = (os.name == 'nt')
 
@@ -173,3 +175,31 @@ def purge_windows_cache(flush_modified=False):
         'standby_before_mb': before['standby_mb'], 'standby_after_mb': after['standby_mb'],
         'freed_mb': freed_mb, 'flushed_modified': bool(flush_modified),
     }
+
+
+def request_uac_elevation():
+    """Запрашивает окно Windows UAC и перезапускает текущий tbr с правами Администратора."""
+    if not IS_WINDOWS:
+        return False, "Доступно только на Windows"
+    _, has_priv = check_admin_and_privilege(force=True)
+    if has_priv:
+        return False, "Приложение уже запущено с правами Администратора"
+
+    clean_args = [a for a in sys.argv[1:] if a != '--wait-restart'] + ['--wait-restart']
+    if getattr(sys, 'frozen', False):
+        exe = os.path.abspath(sys.executable)
+        params = subprocess.list2cmdline(clean_args)
+        work_dir = os.path.dirname(exe)
+    else:
+        exe = os.path.abspath(sys.executable)
+        script = os.path.abspath(sys.argv[0])
+        params = subprocess.list2cmdline([script] + clean_args)
+        work_dir = os.path.dirname(script)
+
+    try:
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, work_dir, 1)
+        if int(rc) > 32:
+            return True, "Окно UAC подтверждено. Перезапуск tbr от имени Администратора..."
+        return False, "Запрос прав Администратора отменён (UAC)"
+    except Exception as e:
+        return False, f"Не удалось вызвать окно UAC: {e}"

@@ -24,6 +24,30 @@ def register_shutdown_hook(fn):
     _SHUTDOWN_HOOK = fn
 
 
+def trigger_shutdown_and_exit(delay_sec=0.4):
+    def _exit():
+        time.sleep(max(0.1, float(delay_sec)))
+        if _SHUTDOWN_HOOK:
+            try:
+                _SHUTDOWN_HOOK()
+            except Exception:
+                pass
+        os._exit(0)
+    threading.Thread(target=_exit, daemon=True).start()
+
+
+def trigger_shutdown_and_exit(delay_sec=0.4):
+    def _exit():
+        time.sleep(max(0.1, float(delay_sec)))
+        if _SHUTDOWN_HOOK:
+            try:
+                _SHUTDOWN_HOOK()
+            except Exception:
+                pass
+        os._exit(0)
+    threading.Thread(target=_exit, daemon=True).start()
+
+
 def is_frozen_windows():
     return bool(getattr(sys, "frozen", False) and os.name == "nt")
 

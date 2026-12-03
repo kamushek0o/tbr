@@ -1,6 +1,9 @@
 # web/routes/win_cache_bp.py
 from flask import Blueprint, request, jsonify, g
+from core.win_cache_api import request_uac_elevation
 from core.win_cache_ctrl import win_cache_ctrl
+from core.updater import trigger_shutdown_and_exit
+from core.app_state_db import app_state_db
 
 win_cache_bp = Blueprint('win_cache_bp', __name__)
 
@@ -38,3 +41,14 @@ def api_win_cache_clean():
     actor = (prof.get('login') or prof.get('name') or 'admin') if prof else 'admin'
     ok, msg, res = win_cache_ctrl.execute_clean(trigger_type='manual', details='Ручная очистка из панели', actor=actor, override_flush=override_flush)
     return jsonify({'success': ok, 'message': msg, 'result': res, 'status': win_cache_ctrl.get_status()}), (200 if ok else 400)
+
+
+@win_cache_bp.route('/api/win_cache/elevate', methods=['POST'])
+def api_win_cache_elevate():
+    if _not_admin():
+        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
+    ok, msg = request_uac_elevation()
+    if ok:
+        app_state_db.add_audit_event('system', 'Перезапуск с правами Администратора (UAC)', msg, actor='admin')
+        trigger_shutdown_and_exit(delay_sec=0.45)
+    return jsonify({'success': ok, 'message': msg}), (200 if ok else 400)

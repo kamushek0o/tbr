@@ -58,6 +58,30 @@ async function loadWinCacheStatus() {
     } catch (e) { console.error('[WinCache] loadWinCacheStatus:', e); }
 }
 
+async function elevateToAdmin() {
+    const btn = document.getElementById('wc-btn-elevate');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Запрос UAC...'; }
+    try {
+        const res = await api('/api/win_cache/elevate', 'POST');
+        const d = await res.json();
+        if (!res.ok || !d.success) {
+            alert(d.message || d.error || 'UAC отменён');
+            if (btn) { btn.disabled = false; btn.textContent = '🛡️ Перезапустить от Администратора'; }
+            return;
+        }
+        if (btn) btn.textContent = '🔄 Перезапуск tbr...';
+        const poll = setInterval(async () => {
+            try {
+                const r = await fetch('/api/version');
+                if (r.ok) { clearInterval(poll); window.location.reload(); }
+            } catch (_) {}
+        }, 1200);
+    } catch (e) {
+        console.error('[WinCache] elevateToAdmin:', e);
+        if (btn) { btn.disabled = false; btn.textContent = '🛡️ Перезапустить от Администратора'; }
+    }
+}
+
 async function saveWinCacheSettings() {
     try {
         const payload = {

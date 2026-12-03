@@ -16,8 +16,9 @@
     </div>
 
     <div id="wc-main-body">
-        <div id="wc-admin-warn" class="hidden mb-10" style="background:rgba(243,156,18,0.14); border:1px solid var(--warning); color:#f39c12; padding:8px 10px; border-radius:6px; font-size:12px;">
-            ⚠️ Для очистки кэша Windows запустите <b>tbr</b> от имени Администратора (требуется привилегия <code>SeProfileSingleProcessPrivilege</code>).
+        <div id="wc-admin-warn" class="row-between hidden mb-10" style="background:rgba(243,156,18,0.14); border:1px solid var(--warning); color:#f39c12; padding:8px 10px; border-radius:6px; font-size:12px; gap:8px;">
+            <span>⚠️ Для очистки кэша Windows запустите <b>tbr</b> от имени Администратора (<code>SeProfileSingleProcessPrivilege</code>).</span>
+            <button id="wc-btn-elevate" class="btn btn-xs" onclick="elevateToAdmin()">🛡️ Перезапустить от Администратора</button>
         </div>
 
         <div class="tuner-telemetry-grid mb-10">
@@ -38,18 +39,9 @@
                 <button class="btn btn-xs" onclick="saveWinCacheSettings()">💾 Сохранить настройки</button>
             </div>
             <div class="tuner-fields-row mb-8">
-                <div class="tuner-field grow-1">
-                    <span class="lbl-micro">Порог чистой RAM (&lt; %)</span>
-                    <input id="wc-min-free" type="number" min="2" max="60" step="1" class="form-control tuner-num-input" value="12">
-                </div>
-                <div class="tuner-field grow-1">
-                    <span class="lbl-micro">Мин. кэш Standby (МБ)</span>
-                    <input id="wc-min-sb" type="number" min="128" max="65536" step="128" class="form-control tuner-num-input" value="1024">
-                </div>
-                <div class="tuner-field grow-1">
-                    <span class="lbl-micro">Пауза между очистками (60..3600с)</span>
-                    <input id="wc-cooldown" type="number" min="60" max="3600" step="30" class="form-control tuner-num-input" value="300">
-                </div>
+                <div class="tuner-field grow-1"><span class="lbl-micro">Порог чистой RAM (&lt; %)</span><input id="wc-min-free" type="number" min="2" max="60" step="1" class="form-control tuner-num-input" value="12"></div>
+                <div class="tuner-field grow-1"><span class="lbl-micro">Мин. кэш Standby (МБ)</span><input id="wc-min-sb" type="number" min="128" max="65536" step="128" class="form-control tuner-num-input" value="1024"></div>
+                <div class="tuner-field grow-1"><span class="lbl-micro">Пауза (60..3600с)</span><input id="wc-cooldown" type="number" min="60" max="3600" step="30" class="form-control tuner-num-input" value="300"></div>
             </div>
             <label class="row-gap pointer lbl-xs" style="color:var(--warning);">
                 <input id="wc-flush-mod" type="checkbox">

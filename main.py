@@ -28,6 +28,7 @@ def parse_arguments():
     parser.add_argument("--web-only", "--headless", dest="web_only", action="store_true",
                         help="Запустить только веб без окна (для серверов и Docker)")
     parser.add_argument("--no-web", action="store_true", help="Запустить только окно без веб-сервера")
+    parser.add_argument("--wait-restart", action="store_true", help="Ожидать освобождения мьютекса после рестарта")
     return parser.parse_args()
 
 
@@ -39,8 +40,10 @@ def get_browser_url(host, port):
 def main():
     args = parse_arguments()
 
+    import time
+    wait_sec = 8.0 if args.wait_restart else 1.5
     instance_lock = SingleInstanceLock()
-    if not instance_lock.acquire(wait_sec=1.5):
+    if not instance_lock.acquire(wait_sec=wait_sec):
         msg = "tbr уже запущен (проверь системный трей)"
         if args.web_only:
             write_log("app", msg)
@@ -85,6 +88,8 @@ def main():
         except Exception:
             pass
 
+    if args.wait_restart:
+        time.sleep(0.3)
     if not args.no_web:
         web_server.start(host=web_host, port=web_port)
 
