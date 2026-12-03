@@ -78,6 +78,7 @@ async function loadAutomation() {
     );
     if (typeof loadDndDigestAndTagging === 'function') loadDndDigestAndTagging();
     if (typeof loadTunerTab === 'function') loadTunerTab();
+    if (typeof loadWinCacheStatus === 'function') loadWinCacheStatus();
 }
 
 function renderResetTargetsSelector(selectedIds = [], selfId = null) {

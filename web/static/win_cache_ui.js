@@ -1,0 +1,119 @@
+// web/static/win_cache_ui.js
+function _fmtMbOrGb(mb) {
+    const v = Number(mb) || 0;
+    return v >= 1024 ? `${(v / 1024).toFixed(2)} GiB` : `${v.toFixed(0)} МБ`;
+}
+
+async function loadWinCacheStatus() {
+    if (typeof CURRENT_ROLE !== 'undefined' && CURRENT_ROLE !== 'admin') return;
+    const card = document.getElementById('win-cache-card');
+    if (!card) return;
+    try {
+        const res = await api('/api/win_cache/status');
+        if (!res.ok) return;
+        const d = await res.json();
+        const mem = d.memory || {};
+        const st = d.settings || {};
+        const adv = d.qb_advisor || {};
+
+        const stub = document.getElementById('wc-nonwin-stub');
+        const body = document.getElementById('wc-main-body');
+        const badge = document.getElementById('wc-priv-badge');
+
+        if (!mem.is_windows) {
+            stub?.classList.remove('hidden');
+            body?.classList.add('hidden');
+            if (badge) { badge.className = 'badge badge-pause'; badge.textContent = 'Только Windows'; }
+            document.getElementById('wc-btn-clean-now').disabled = true;
+            return;
+        }
+        stub?.classList.add('hidden');
+        body?.classList.remove('hidden');
+
+        const hasPriv = Boolean(mem.has_privilege);
+        document.getElementById('wc-admin-warn')?.classList.toggle('hidden', hasPriv);
+        document.getElementById('wc-btn-clean-now').disabled = !hasPriv;
+        if (badge) {
+            badge.className = hasPriv ? 'badge badge-up' : 'badge badge-stall';
+            badge.textContent = hasPriv ? '🟢 Права Администратора OK' : '⚠️ Нет прав Админа';
+        }
+
+        document.getElementById('wc-free-val').textContent = mem.exact_lists
+            ? `${_fmtMbOrGb(mem.free_mb)} (${mem.free_pct}%)`
+            : `~${_fmtMbOrGb(mem.free_mb)} (avail)`;
+        document.getElementById('wc-standby-val').textContent = mem.exact_lists ? _fmtMbOrGb(mem.standby_mb) : 'нужны права Адм.';
+        document.getElementById('wc-mod-val').textContent = mem.exact_lists ? _fmtMbOrGb(mem.modified_mb) : 'нужны права Адм.';
+        document.getElementById('wc-24h-val').textContent = _fmtMbOrGb(d.freed_24h_mb || 0);
+        document.getElementById('wc-last-val').textContent = d.last_clean_fmt || '—';
+
+        const advBox = document.getElementById('wc-qb-advisor');
+        if (advBox) {
+            if (!adv.qb_online) {
+                advBox.innerHTML = '💡 <b>Советник qBittorrent:</b> клиент сейчас не отвечает.';
+            } else if (!adv.supported) {
+                advBox.innerHTML = '💡 <b>Советник qBittorrent:</b> параметр <code>memory_working_set_limit</code> не поддерживается этой версией qB (возможно, libtorrent 1.x).';
+            } else if (adv.limit_mib === 0) {
+                advBox.innerHTML = '💡 <b>Советник qBittorrent:</b> лимит рабочего набора памяти (<code>memory_working_set_limit</code>) сейчас <b>0 (без ограничений)</b>. Аппетиты <code>mmap</code> можно дополнительно ограничить в настройках qB (Дополнительно → Лимит рабочего набора).';
+            } else {
+                advBox.innerHTML = `✅ <b>Советник qBittorrent:</b> задано ограничение памяти <code>memory_working_set_limit = ${adv.limit_mib} MiB</code>.`;
+            }
+        }
+
+        if (document.activeElement?.closest('#win-cache-card') === null) {
+            document.getElementById('wc-auto-en').checked = Boolean(st.auto_enabled);
+            document.getElementById('wc-min-free').value = st.min_free_pct ?? 12;
+            document.getElementById('wc-min-sb').value = st.min_standby_mb ?? 1024;
+            document.getElementById('wc-cooldown').value = st.cooldown_sec ?? 300;
+            document.getElementById('wc-flush-mod').checked = Boolean(st.flush_modified);
+        }
+
+        const tbody = document.getElementById('wc-history-tbody');
+        const hist = d.history || [];
+        const trMap = { manual: 'Ручная', auto_ram: 'Порог RAM', profile_enter: 'Профиль' };
+        tbody.innerHTML = hist.length ? hist.map(h => `
+            <tr>
+                <td>${escapeHtml(h.time)}</td>
+                <td><span class="badge badge-pause">${escapeHtml(trMap[h.trigger_type] || h.trigger_type)}</span></td>
+                <td class="accent-txt"><b>+${h.freed_mb} МБ</b></td>
+                <td>${Math.round(h.before_free_mb)} → ${Math.round(h.after_free_mb)} МБ</td>
+                <td class="muted-text" style="white-space:normal;">${escapeHtml(h.details)}</td>
+            </tr>
+        `).join('') : '<tr><td colspan="5" class="center-msg">Очисток пока не было</td></tr>';
+    } catch (e) {}
+}
+
+async function saveWinCacheSettings() {
+    const payload = {
+        auto_enabled: document.getElementById('wc-auto-en').checked,
+        min_free_pct: parseFloat(document.getElementById('wc-min-free').value) || 12,
+        min_standby_mb: parseInt(document.getElementById('wc-min-sb').value) || 1024,
+        cooldown_sec: parseInt(document.getElementById('wc-cooldown').value) || 300,
+        flush_modified: document.getElementById('wc-flush-mod').checked
+    };
+    const res = await api('/api/win_cache/settings', 'POST', payload);
+    const d = await res.json();
+    if (!res.ok || !d.success) return alert(d.error || 'Ошибка сохранения');
+    alert('✅ Настройки контроллера кэша сохранены');
+    loadWinCacheStatus();
+}
+
+async function cleanWinCacheNow() {
+    const flushMod = document.getElementById('wc-flush-mod').checked;
+    const btn = document.getElementById('wc-btn-clean-now');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await api('/api/win_cache/clean', 'POST', { flush_modified: flushMod });
+        const d = await res.json();
+        alert(d.success ? `✅ ${d.message}` : `❌ ${d.message || d.error}`);
+        loadWinCacheStatus();
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+setInterval(() => {
+    const tab = document.getElementById('tab-automation');
+    if (tab && tab.classList.contains('active') && !document.hidden && (typeof CURRENT_ROLE === 'undefined' || CURRENT_ROLE === 'admin')) {
+        loadWinCacheStatus();
+    }
+}, 10000);

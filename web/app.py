@@ -45,6 +45,7 @@ from web.routes.ux_bp import ux_bp
 from web.routes.hardcore_bp import hardcore_bp
 from web.routes.tuner_bp import tuner_bp
 from web.routes.rainmeter_bp import rainmeter_bp
+from web.routes.win_cache_bp import win_cache_bp
 
 
 def get_resource_path(relative_path):
@@ -84,7 +85,7 @@ for bp in (
     torrents_bp, merger_bp, analytics_bp, automation_bp, settings_bp, profiles_bp,
     widget_bp, system_bp, tools_bp, timers_bp, insights_bp, social_bp,
     safety_bp, hygiene_bp, batch_bp, net_ops_bp, inbox_ops_bp,
-    deep_analytics_bp, ux_bp, hardcore_bp, tuner_bp, rainmeter_bp
+    deep_analytics_bp, ux_bp, hardcore_bp, tuner_bp, rainmeter_bp, win_cache_bp
 ):
     app.register_blueprint(bp)
 

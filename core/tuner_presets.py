@@ -12,6 +12,7 @@ BASE_PROFILE_TEMPLATE = {
     'squeeze_enabled': False, 'squeeze_up_pct': 60, 'squeeze_dl_pct': 60,
     'cooldown_sec': 150, 'step_up_size': 4,
     'yield_to_turtle': True,
+    'clear_win_cache_on_enter': False,
     'guards': {
         'disk': {'enabled': False, 'target_disk': '', 'warn': 80, 'crit': 95, 'recover': 60},
         'cpu':  {'enabled': False, 'warn': 80, 'recover': 60},
@@ -97,6 +98,7 @@ BUILTIN_PRESETS = [
             'channel_target_min': 60, 'channel_target_max': 80,
             'up_limit_pct': 80, 'dl_limit_pct': 80, 'squeeze_enabled': True, 'squeeze_up_pct': 35, 'squeeze_dl_pct': 35,
             'cooldown_sec': 180, 'step_up_size': 2, 'yield_to_turtle': True,
+            'clear_win_cache_on_enter': True,
             'guards': {
                 'disk': {'enabled': True, 'target_disk': '', 'warn': 55, 'crit': 80, 'recover': 35},
                 'cpu':  {'enabled': True, 'warn': 50, 'recover': 35},

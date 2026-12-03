@@ -15,6 +15,7 @@ from core.tuner_db import (
 from core.tuner_telemetry import telemetry_collector
 from core.tuner_switcher import auto_switch_engine
 from core.desktop_snapshot import update_desktop_snapshot
+from core.win_cache_ctrl import win_cache_ctrl
 
 
 def _pct_to_bps(pct, max_chan_bps):
@@ -175,11 +176,14 @@ class AdaptiveTunerEngine:
                 auto_switch_engine.mark_manual_override(st.get('active_rule_id', 0))
 
             p_obj = profiles[new_mode]
+            prev_mode = st.get('mode')
             upd['mode'] = new_mode
             upd['current_limits_json'] = '{}'
             upd['last_reason'] = f"Профиль «{p_obj['icon']} {p_obj['name']}»"
             update_tuner_state(**upd)
             self._warn_streak = 0
+            if new_mode != prev_mode and (p_obj.get('config') or {}).get('clear_win_cache_on_enter'):
+                win_cache_ctrl.on_profile_enter(p_obj['name'])
             return True, f"Активный профиль: {p_obj['name']}"
 
     def _apply_if_changed(self, ip, port, cur_limits, new_limits, mode, ev_type, reason):
@@ -221,6 +225,7 @@ class AdaptiveTunerEngine:
             top_group_by=rm_c.get('top_group_by', 'torrents'),
             top_period=rm_c.get('top_period', 'all')
         )
+        win_cache_ctrl.tick_auto_clean()
 
         if not qb_up:
             return
@@ -247,6 +252,8 @@ class AdaptiveTunerEngine:
                 add_tuner_history(profiles[mode]['name'], 'auto_switch', sw_reason, tel, cur_slots, cur_slots)
                 self._warn_streak = 0
                 st['current_limits'] = {}
+                if prof.get('clear_win_cache_on_enter'):
+                    win_cache_ctrl.on_profile_enter(profiles[mode]['name'])
             elif win_rid != st.get('active_rule_id'):
                 update_tuner_state(active_rule_id=win_rid)
         else:
@@ -261,6 +268,8 @@ class AdaptiveTunerEngine:
         if not cur_limits:
             init_lim = _compute_derived_limits(prof.get('max_uploads_start', 25), prof, tel['max_channel_bps'], baseline=base)
             self._apply_if_changed(ip, port, {}, init_lim, p_label, 'start', f"Включён профиль «{p_label}»")
+            if prof.get('clear_win_cache_on_enter'):
+                win_cache_ctrl.on_profile_enter(p_label)
             return
 
         now = time.time()

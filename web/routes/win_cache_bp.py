@@ -1,0 +1,40 @@
+# web/routes/win_cache_bp.py
+from flask import Blueprint, request, jsonify, g
+from core.win_cache_ctrl import win_cache_ctrl
+
+win_cache_bp = Blueprint('win_cache_bp', __name__)
+
+
+def _not_admin():
+    return g.get('role') != 'admin'
+
+
+@win_cache_bp.route('/api/win_cache/status')
+def api_win_cache_status():
+    if _not_admin():
+        return jsonify({'error': 'Только для Admin'}), 403
+    return jsonify(win_cache_ctrl.get_status())
+
+
+@win_cache_bp.route('/api/win_cache/settings', methods=['POST'])
+def api_win_cache_settings():
+    if _not_admin():
+        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
+    d = request.get_json(silent=True) or {}
+    try:
+        saved = win_cache_ctrl.save_settings(d)
+        return jsonify({'success': True, 'settings': saved})
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': f'Некорректные значения: {e}'}), 400
+
+
+@win_cache_bp.route('/api/win_cache/clean', methods=['POST'])
+def api_win_cache_clean():
+    if _not_admin():
+        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
+    d = request.get_json(silent=True) or {}
+    override_flush = d.get('flush_modified') if 'flush_modified' in d else None
+    prof = g.get('profile')
+    actor = (prof.get('login') or prof.get('name') or 'admin') if prof else 'admin'
+    ok, msg, res = win_cache_ctrl.execute_clean(trigger_type='manual', details='Ручная очистка из панели', actor=actor, override_flush=override_flush)
+    return jsonify({'success': ok, 'message': msg, 'result': res, 'status': win_cache_ctrl.get_status()}), (200 if ok else 400)
