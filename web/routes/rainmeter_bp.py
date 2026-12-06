@@ -3,22 +3,22 @@ import os
 import urllib.parse
 from flask import Blueprint, request, jsonify, Response, g
 from utils.config import cfg
-from core.desktop_snapshot import (
+from core.rainmeter.desktop_snapshot import (
     get_desktop_snapshot, get_preview_snapshot,
     invalidate_desktop_cache, format_desktop_kv
 )
-from core.profiles_db import profiles_db
-from core.rainmeter_fonts import list_available_fonts
-from core.rainmeter_presets import list_rm_presets, save_rm_preset, delete_rm_preset, get_rm_preset
-from core.rainmeter_env import (
+from core.auth.profiles_db import profiles_db
+from core.rainmeter.rainmeter_fonts import list_available_fonts, ensure_skin_fonts
+from core.rainmeter.rainmeter_presets import list_rm_presets, save_rm_preset, delete_rm_preset, get_rm_preset
+from core.rainmeter.rainmeter_env import (
     check_rainmeter_env, download_rainmeter_installer,
-    launch_rainmeter_installer, ensure_skin_fonts
+    launch_rainmeter_installer
 )
-from core.rainmeter_gen import (
+from core.rainmeter.rainmeter_gen import (
     get_saved_rm_config, save_rm_config,
     install_rainmeter_local, build_rmskin_bytes
 )
-from core.app_state_db import app_state_db
+from core.ops.app_state_db import app_state_db
 
 rainmeter_bp = Blueprint('rainmeter_bp', __name__)
 
@@ -183,7 +183,11 @@ def api_rainmeter_presets():
 def api_rainmeter_presets_load():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    p = get_rm_preset((request.get_json(silent=True) or {}).get('id', 0))
+    try:
+        pid = int((request.get_json(silent=True) or {}).get('id', 0))
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректный ID пресета'}), 400
+    p = get_rm_preset(pid)
     if not p:
         return jsonify({'success': False, 'error': 'Пресет не найден'}), 404
     saved = save_rm_config(p['config'])
@@ -199,5 +203,9 @@ def api_rainmeter_presets_load():
 def api_rainmeter_presets_delete():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    ok = delete_rm_preset((request.get_json(silent=True) or {}).get('id', 0))
+    try:
+        pid = int((request.get_json(silent=True) or {}).get('id', 0))
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректный ID пресета'}), 400
+    ok = delete_rm_preset(pid)
     return jsonify({'success': ok, 'presets': list_rm_presets()})

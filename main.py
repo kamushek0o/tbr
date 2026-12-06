@@ -7,18 +7,18 @@ import argparse
 import webbrowser
 import threading
 
-from core.backup_manager import apply_pending_restore_if_any
+from core.system.backup_manager import apply_pending_restore_if_any
 apply_pending_restore_if_any()
 
 from utils.config import cfg
 from utils.helpers import write_log
-from core.version import APP_VERSION
-from core.single_instance import SingleInstanceLock
-from core.keep_awake import keep_awake
-from core.updater import register_shutdown_hook
+from core.system.version import APP_VERSION
+from core.system.single_instance import SingleInstanceLock
+from core.autopilot.keep_awake import keep_awake
+from core.system.updater import register_shutdown_hook
 from web.app import web_server
-from core.summary_tracker import summary_tracker
-from core.tuner_engine import tuner_engine
+from core.analytics.summary_tracker import summary_tracker
+from core.tuner.tuner_engine import tuner_engine
 
 
 def parse_arguments():

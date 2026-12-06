@@ -1,13 +1,13 @@
 # web/routes/merger_bp.py
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port
-from core.fastresume_merger import (
+from core.qb.qb_api import detect_qbittorrent_port
+from core.qb.fastresume_merger import (
     run_fastresume_merge, execute_source_deletion,
     VALID_DELETE_MODES, VALID_MERGE_MODES
 )
-from core.torrent_diff import compute_torrent_diff, find_smart_merge_candidates
-from core.app_state_db import app_state_db
+from core.qb.torrent_diff import compute_torrent_diff, find_smart_merge_candidates
+from core.ops.app_state_db import app_state_db
 from web.routes.torrents_bp import _build_torrents_list
 from web.security import HASH_RE
 

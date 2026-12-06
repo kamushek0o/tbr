@@ -3,11 +3,11 @@ import json
 import datetime
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port, set_global_speed_limits
-from core.preflight_inbox import preflight_analyze, add_torrent_to_qb, get_update_radar, prepare_qb_update_safe
-from core.autopilot_extras import toggle_sniper, list_snipers, get_conductor_config
-from core.saved_views import list_saved_views, add_saved_view, delete_saved_view
-from core.app_state_db import app_state_db
+from core.qb.qb_api import detect_qbittorrent_port, set_global_speed_limits
+from core.ops.preflight_inbox import preflight_analyze, add_torrent_to_qb, get_update_radar, prepare_qb_update_safe
+from core.autopilot.autopilot_extras import toggle_sniper, list_snipers, get_conductor_config
+from core.ops.saved_views import list_saved_views, add_saved_view, delete_saved_view
+from core.ops.app_state_db import app_state_db
 from web.security import HASH_RE
 
 inbox_ops_bp = Blueprint('inbox_ops_bp', __name__)

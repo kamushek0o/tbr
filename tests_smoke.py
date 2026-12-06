@@ -9,7 +9,7 @@ def test_patcher():
 
 
 def test_desktop_snapshot_and_kv():
-    from core.desktop_snapshot import format_desktop_kv, get_desktop_snapshot, _compute_top10_cached
+    from core.rainmeter.desktop_snapshot import format_desktop_kv, get_desktop_snapshot, _compute_top10_cached
     kv = format_desktop_kv({'a': None, 'b': 'null', 'c': '', 'd': 12.5, 'e': 'line1\nline2'})
     assert 'a=-' in kv and 'b=-' in kv and 'c=-' in kv and 'd=12.5' in kv and 'e=line1 line2' in kv
 
@@ -29,7 +29,7 @@ def test_desktop_snapshot_and_kv():
 
 
 def test_rainmeter_ini_generation():
-    from core.rainmeter_gen import generate_rainmeter_ini, DEFAULT_RM_CONFIG
+    from core.rainmeter.rainmeter_gen import generate_rainmeter_ini, DEFAULT_RM_CONFIG
     cfg_1 = dict(DEFAULT_RM_CONFIG, top_n=7, top_period='7d', scale_top='log10', bg_gradient=True, columns=1)
     ini_1 = generate_rainmeter_ini(cfg_1, 'http://0.0.0.0:5000', 'tbr_api_test')
     assert 'ServerURL=http://127.0.0.1:5000' in ini_1
@@ -48,7 +48,7 @@ def test_rainmeter_ini_generation():
 
 def test_win_cache_safety():
     import patcher_gui  # noqa: F401
-    from core.win_cache_api import get_memory_breakdown, purge_windows_cache, request_uac_elevation, IS_WINDOWS
+    from core.system.win_cache_api import get_memory_breakdown, purge_windows_cache, request_uac_elevation, IS_WINDOWS
     mem = get_memory_breakdown()
     assert isinstance(mem, dict) and 'free_mb' in mem and 'standby_mb' in mem
     if not IS_WINDOWS:
@@ -59,9 +59,9 @@ def test_win_cache_safety():
 
 
 def test_turbo_recheck_logic():
-    import core.turbo_recheck as tr_mod
-    from core.turbo_recheck import turbo_recheck_ctrl, INACTIVE_STATES, is_actual_checking_state
-    from core.app_state_db import app_state_db
+    import core.autopilot.turbo_recheck as tr_mod
+    from core.autopilot.turbo_recheck import turbo_recheck_ctrl, INACTIVE_STATES, is_actual_checking_state
+    from core.ops.app_state_db import app_state_db
 
     prev = turbo_recheck_ctrl.get_state()
     orig_send = tr_mod.send_qb_command
@@ -101,7 +101,7 @@ def test_turbo_recheck_logic():
 
 def test_flask_endpoints():
     from web.app import app
-    from core.profiles_db import profiles_db
+    from core.auth.profiles_db import profiles_db
     prev_exposed = app.config.get('IS_EXPOSED', False)
     app.config['IS_EXPOSED'] = True
     try:

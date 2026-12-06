@@ -5,6 +5,7 @@ GUI-окошко для apply_patch.py:
 - Dry-Run проверка, применение патча, запуск python v и tests_smoke.py
 """
 import io
+import os
 import sys
 import hashlib
 import threading
@@ -123,10 +124,13 @@ class PatcherStudioApp:
 
     def run_project_checks(self):
         def worker():
-            self.root.after(0, lambda: self.log("\n⏳ Запуск python v && python tests_smoke.py..."))
+            self.root.after(0, lambda: self.log("\n⏳ Запуск python v + python tests_smoke.py..."))
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
             for cmd in ([sys.executable, "v"], [sys.executable, "tests_smoke.py"]):
                 try:
-                    res = subprocess.run(cmd, cwd=str(Path.cwd()), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                    res = subprocess.run(cmd, cwd=str(Path.cwd()), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
                     out = (res.stdout or "") + (res.stderr or "")
                     self.root.after(0, lambda o=out: self.log(o))
                 except Exception as e:

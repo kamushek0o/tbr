@@ -5,13 +5,13 @@ import urllib.parse
 from flask import Blueprint, request, jsonify, Response, g
 from utils.config import cfg
 from utils.helpers import BT_BACKUP_PATH
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info, delete_torrents
-from core.hygiene_trackers import scan_quarantine, scan_stalled_incompletes, scan_dead_weight
-from core.hygiene_disk import scan_bt_backup_garbage, scan_inner_content_junk, trash_paths_list
-from core.torrent_archiver import sync_torrent_archive, list_archived_torrents, get_archived_torrent_bytes, export_archive_zip_by_tag
-from core.fastresume_merger import paths_overlap
-from core.soft_trash import move_to_trash
-from core.app_state_db import app_state_db
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info, delete_torrents
+from core.ops.hygiene_trackers import scan_quarantine, scan_stalled_incompletes, scan_dead_weight
+from core.ops.hygiene_disk import scan_bt_backup_garbage, scan_inner_content_junk, trash_paths_list
+from core.ops.torrent_archiver import sync_torrent_archive, list_archived_torrents, get_archived_torrent_bytes, export_archive_zip_by_tag
+from core.qb.fastresume_merger import paths_overlap
+from core.qb.soft_trash import move_to_trash
+from core.ops.app_state_db import app_state_db
 from web.security import HASH_RE
 
 hygiene_bp = Blueprint('hygiene_bp', __name__)

@@ -3,9 +3,9 @@ import urllib.parse
 from flask import Blueprint, request, jsonify, Response, g
 
 from utils.config import cfg
-from core.version import APP_VERSION, GITHUB_RELEASES_URL
-from core.updater import check_for_updates, download_and_apply_update, is_frozen_windows
-from core.disaster_recovery import (
+from core.system.version import APP_VERSION, GITHUB_RELEASES_URL
+from core.system.updater import check_for_updates, download_and_apply_update, is_frozen_windows
+from core.qb.disaster_recovery import (
     execute_panic_killswitch, create_disaster_manifest,
     list_manifests, get_manifest_path
 )

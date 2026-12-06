@@ -1,19 +1,19 @@
 # web/routes/timers_bp.py
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
-from core.private_vault import get_hidden_hashes
-from core.smart_timers import (
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
+from core.auth.private_vault import get_hidden_hashes
+from core.autopilot.smart_timers import (
     get_freeze_status, freeze_active_torrents, unfreeze_torrents,
     get_snooze_status, start_snooze, cancel_snooze,
     list_expirations, set_expiration, remove_expiration, _INACTIVE_STATES
 )
-from core.smart_tagging import (
+from core.autopilot.smart_tagging import (
     list_tagging_rules, add_tagging_rule, toggle_tagging_rule, delete_tagging_rule
 )
-from core.torrent_targets import list_targets, set_target, delete_target
-from core.dnd_digest import get_dnd_settings, get_digest_settings
-from core.app_state_db import app_state_db
+from core.ops.torrent_targets import list_targets, set_target, delete_target
+from core.autopilot.dnd_digest import get_dnd_settings, get_digest_settings
+from core.ops.app_state_db import app_state_db
 from web.security import HASH_RE
 
 timers_bp = Blueprint('timers_bp', __name__)

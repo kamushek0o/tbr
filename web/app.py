@@ -16,11 +16,11 @@ except ImportError:
 
 from utils.config import cfg
 from utils.helpers import APP_DATA_DIR, write_error_log
-from core.torrent_parser import get_live_merged_summaries
-from core.summary_tracker import summary_tracker
-from core.automation import automation_engine
-from core.tuner_engine import tuner_engine
-from core.batch_relocate import resume_pending_relocate_if_any
+from core.qb.torrent_parser import get_live_merged_summaries
+from core.analytics.summary_tracker import summary_tracker
+from core.autopilot.automation import automation_engine
+from core.tuner.tuner_engine import tuner_engine
+from core.ops.batch_relocate import resume_pending_relocate_if_any
 from web.security import register_security
 from web.errors import register_error_handlers
 from web.routes.torrents_bp import torrents_bp

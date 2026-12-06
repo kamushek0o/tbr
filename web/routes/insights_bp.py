@@ -1,17 +1,17 @@
 # web/routes/insights_bp.py
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
-from core.torrent_parser import get_global_torrent_summaries
-from core.summary_tracker import summary_tracker
-from core.private_vault import get_hidden_hashes
-from core.analytics_insights import (
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
+from core.qb.torrent_parser import get_global_torrent_summaries
+from core.analytics.summary_tracker import summary_tracker
+from core.auth.private_vault import get_hidden_hashes
+from core.analytics.analytics_insights import (
     fetch_torrent_peers_safe, get_peer_clients_breakdown,
     get_tracker_analytics, get_heatmap_365,
     get_records_and_comparisons, detect_isp_throttling,
     get_cached_insights, set_cached_insights, invalidate_insights_cache
 )
-from core.app_state_db import app_state_db
+from core.ops.app_state_db import app_state_db
 from web.security import HASH_RE
 
 insights_bp = Blueprint('insights_bp', __name__)

@@ -5,18 +5,18 @@ import datetime
 from flask import Blueprint, request, jsonify, render_template, redirect, session, current_app, Response, g
 
 from utils.config import cfg
-from core.version import APP_VERSION, GITHUB_RELEASES_URL
-from core.qb_api import reset_qb_session, get_qb_executable_path, detect_qbittorrent_port, get_live_torrent_info
-from core.autostart import is_autostart_enabled
-from core.summary_tracker import summary_tracker
-from core.scheduler import ALLOWED_INTERVALS, normalize_interval
-from core.profiles_db import profiles_db
-from core.sessions import sessions_mgr
-from core.backup_manager import create_backup_zip, stage_restore_zip
-from core.keep_awake import keep_awake
-from core.app_state_db import app_state_db
-from core.disk_monitor import list_active_disks
-from core.analytics_insights import invalidate_insights_cache, get_records_and_comparisons
+from core.system.version import APP_VERSION, GITHUB_RELEASES_URL
+from core.qb.qb_api import reset_qb_session, get_qb_executable_path, detect_qbittorrent_port, get_live_torrent_info
+from core.system.autostart import is_autostart_enabled
+from core.analytics.summary_tracker import summary_tracker
+from core.analytics.scheduler import ALLOWED_INTERVALS, normalize_interval
+from core.auth.profiles_db import profiles_db
+from core.auth.sessions import sessions_mgr
+from core.system.backup_manager import create_backup_zip, stage_restore_zip
+from core.autopilot.keep_awake import keep_awake
+from core.ops.app_state_db import app_state_db
+from core.ops.disk_monitor import list_active_disks
+from core.analytics.analytics_insights import invalidate_insights_cache, get_records_and_comparisons
 from web.security import get_csrf_token, is_allowed_qb_ip, get_client_ip
 
 settings_bp = Blueprint('settings_bp', __name__)

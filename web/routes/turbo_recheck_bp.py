@@ -1,6 +1,6 @@
 # web/routes/turbo_recheck_bp.py
 from flask import Blueprint, request, jsonify, g
-from core.turbo_recheck import turbo_recheck_ctrl
+from core.autopilot.turbo_recheck import turbo_recheck_ctrl
 
 turbo_recheck_bp = Blueprint('turbo_recheck_bp', __name__)
 

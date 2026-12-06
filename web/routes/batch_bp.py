@@ -1,8 +1,8 @@
 # web/routes/batch_bp.py
 from flask import Blueprint, request, jsonify, g
-from core.tracker_replacer import preview_tracker_replace, apply_tracker_replace
-from core.batch_relocate import preview_batch_relocate, start_batch_relocate, get_relocate_status
-from core.path_remapper import preview_fastresume_remap, apply_fastresume_remap
+from core.ops.tracker_replacer import preview_tracker_replace, apply_tracker_replace
+from core.ops.batch_relocate import preview_batch_relocate, start_batch_relocate, get_relocate_status
+from core.ops.path_remapper import preview_fastresume_remap, apply_fastresume_remap
 
 batch_bp = Blueprint('batch_bp', __name__)
 

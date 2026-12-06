@@ -1,10 +1,10 @@
 # web/routes/profiles_bp.py
 import datetime
 from flask import Blueprint, request, jsonify, g, session
-from core.profiles_db import profiles_db
-from core.qb_api import get_local_ips
-from core.sessions import sessions_mgr
-from core.app_state_db import app_state_db
+from core.auth.profiles_db import profiles_db
+from core.qb.qb_api import get_local_ips
+from core.auth.sessions import sessions_mgr
+from core.ops.app_state_db import app_state_db
 from web.security import get_client_ip
 
 profiles_bp = Blueprint('profiles_bp', __name__)

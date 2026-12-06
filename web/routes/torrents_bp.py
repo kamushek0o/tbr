@@ -6,20 +6,20 @@ from flask import Blueprint, request, jsonify, g
 
 from utils.config import cfg
 from utils.helpers import format_file_size
-from core.torrent_parser import get_all_torrents, force_clear_cache
-from core.qb_api import (
+from core.qb.torrent_parser import get_all_torrents, force_clear_cache
+from core.qb.qb_api import (
     detect_qbittorrent_port, get_live_torrent_info, send_qb_command,
     add_torrent_tags, remove_torrent_tags, delete_torrents,
     is_qb_running, close_qbittorrent, launch_qbittorrent, scan_dead_torrents
 )
-from core.autostart import set_autostart, is_autostart_enabled
-from core.private_vault import get_hidden_hashes, filter_torrents_for_role
-from core.torrent_targets import list_targets
-from core.health_score import enrich_live_metrics
-from core.tracker_inspector import inspect_tracker_errors
-from core.app_state_db import app_state_db
-from core.tracker_replacer import push_undo_record
-from core.lineage_notes_events import record_torrent_event, push_activity
+from core.system.autostart import set_autostart, is_autostart_enabled
+from core.auth.private_vault import get_hidden_hashes, filter_torrents_for_role
+from core.ops.torrent_targets import list_targets
+from core.analytics.health_score import enrich_live_metrics
+from core.ops.tracker_inspector import inspect_tracker_errors
+from core.ops.app_state_db import app_state_db
+from core.ops.tracker_replacer import push_undo_record
+from core.ops.lineage_notes_events import record_torrent_event, push_activity
 from web.security import HASH_RE
 
 torrents_bp = Blueprint('torrents_bp', __name__)

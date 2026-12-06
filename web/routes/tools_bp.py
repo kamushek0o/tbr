@@ -1,11 +1,11 @@
 # web/routes/tools_bp.py
 import os
 from flask import Blueprint, request, jsonify, g
-from core.orphan_scanner import get_download_roots, scan_orphan_entries, delete_orphan_entries
-from core.private_vault import get_vault_settings, save_vault_settings
-from core.desktop_snapshot import invalidate_desktop_cache
-from core.analytics_insights import invalidate_insights_cache
-from core.app_state_db import app_state_db
+from core.ops.orphan_scanner import get_download_roots, scan_orphan_entries, delete_orphan_entries
+from core.auth.private_vault import get_vault_settings, save_vault_settings
+from core.rainmeter.desktop_snapshot import invalidate_desktop_cache
+from core.analytics.analytics_insights import invalidate_insights_cache
+from core.ops.app_state_db import app_state_db
 
 tools_bp = Blueprint('tools_bp', __name__)
 

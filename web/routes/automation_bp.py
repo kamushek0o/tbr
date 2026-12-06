@@ -2,9 +2,9 @@
 from flask import Blueprint, request, jsonify
 
 from utils.config import cfg
-from core.automation import automation_engine, VALID_TIME_MODES, VALID_SPEED_OPS
-from core.automation_eval import parse_reset_rule_ids
-from core.app_state_db import app_state_db
+from core.autopilot.automation import automation_engine, VALID_TIME_MODES, VALID_SPEED_OPS
+from core.autopilot.automation_eval import parse_reset_rule_ids
+from core.ops.app_state_db import app_state_db
 
 automation_bp = Blueprint('automation_bp', __name__)
 

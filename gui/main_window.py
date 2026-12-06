@@ -6,12 +6,12 @@ from tkinter import messagebox
 
 from utils.config import cfg
 from utils.helpers import LOG_FOLDER
-from core.version import APP_VERSION
-from core.qb_api import detect_qbittorrent_port, is_qb_running, launch_qbittorrent, close_qbittorrent
-from core.autostart import set_autostart, is_autostart_enabled
-from core.summary_tracker import summary_tracker
-from core.torrent_parser import get_live_merged_summaries
-from core.profiles_db import profiles_db
+from core.system.version import APP_VERSION
+from core.qb.qb_api import detect_qbittorrent_port, is_qb_running, launch_qbittorrent, close_qbittorrent
+from core.system.autostart import set_autostart, is_autostart_enabled
+from core.analytics.summary_tracker import summary_tracker
+from core.qb.torrent_parser import get_live_merged_summaries
+from core.auth.profiles_db import profiles_db
 from gui.tray import SystemTrayController
 
 

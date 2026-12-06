@@ -1,11 +1,11 @@
 # web/routes/hardcore_bp.py
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
-from core.private_vault import get_hidden_hashes
-from core.hdd_smart_queue import enqueue_recheck, list_recheck_queue, tick_recheck_queue, get_smart_disks_status
-from core.rss_dedup import check_rss_duplicates
-from core.mediainfo_lite import inspect_torrent_media
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
+from core.auth.private_vault import get_hidden_hashes
+from core.ops.hdd_smart_queue import enqueue_recheck, list_recheck_queue, tick_recheck_queue, get_smart_disks_status
+from core.ops.rss_dedup import check_rss_duplicates
+from core.ops.mediainfo_lite import inspect_torrent_media
 from web.security import HASH_RE
 
 hardcore_bp = Blueprint('hardcore_bp', __name__)

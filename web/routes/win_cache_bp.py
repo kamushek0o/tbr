@@ -1,9 +1,9 @@
 # web/routes/win_cache_bp.py
 from flask import Blueprint, request, jsonify, g
-from core.win_cache_api import request_uac_elevation
-from core.win_cache_ctrl import win_cache_ctrl
-from core.updater import trigger_shutdown_and_exit
-from core.app_state_db import app_state_db
+from core.system.win_cache_api import request_uac_elevation
+from core.system.win_cache_ctrl import win_cache_ctrl
+from core.system.updater import trigger_shutdown_and_exit
+from core.ops.app_state_db import app_state_db
 
 win_cache_bp = Blueprint('win_cache_bp', __name__)
 

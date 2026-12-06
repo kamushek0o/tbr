@@ -1,8 +1,8 @@
 # web/routes/social_bp.py
 import datetime
 from flask import Blueprint, request, jsonify, g
-from core.app_state_db import app_state_db
-from core.achievements import get_achievements_view
+from core.ops.app_state_db import app_state_db
+from core.analytics.achievements import get_achievements_view
 
 social_bp = Blueprint('social_bp', __name__)
 _VALID_AUDIT_CATS = {'', 'auth', 'automation', 'merger', 'system'}

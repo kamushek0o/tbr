@@ -2,17 +2,17 @@
 import datetime
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
-from core.disk_monitor import list_active_disks
-from core.tuner_presets import POPULAR_APPS_CATALOG, APP_FRIENDLY_NAMES
-from core.tuner_db import (
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
+from core.ops.disk_monitor import list_active_disks
+from core.tuner.tuner_presets import POPULAR_APPS_CATALOG, APP_FRIENDLY_NAMES
+from core.tuner.tuner_db import (
     update_tuner_state, list_tuner_profiles, get_tuner_profiles_map,
     save_tuner_profile, delete_tuner_profile, reset_builtin_presets,
     list_switch_rules, save_switch_rule, delete_switch_rule, move_switch_rule,
     get_tuner_history
 )
-from core.tuner_telemetry import list_running_processes_smart
-from core.tuner_engine import tuner_engine
+from core.tuner.tuner_telemetry import list_running_processes_smart
+from core.tuner.tuner_engine import tuner_engine
 
 tuner_bp = Blueprint('tuner_bp', __name__)
 

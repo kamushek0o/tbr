@@ -1,10 +1,10 @@
 # web/routes/safety_bp.py
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.soft_trash import list_trash_items, restore_trash_item, purge_trash_item, cleanup_expired_trash
-from core.config_vault import create_config_backup, list_config_backups, diff_config_backups, restore_config_backup, detect_qb_config_dir
-from core.env_doctor import run_environment_doctor, generate_github_issue_report, probe_onboarding_defaults
-from core.app_state_db import app_state_db
+from core.qb.soft_trash import list_trash_items, restore_trash_item, purge_trash_item, cleanup_expired_trash
+from core.system.config_vault import create_config_backup, list_config_backups, diff_config_backups, restore_config_backup, detect_qb_config_dir
+from core.system.env_doctor import run_environment_doctor, generate_github_issue_report, probe_onboarding_defaults
+from core.ops.app_state_db import app_state_db
 
 safety_bp = Blueprint('safety_bp', __name__)
 

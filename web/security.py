@@ -7,9 +7,9 @@ import ipaddress
 import urllib.parse
 from flask import request, jsonify, redirect, session, g
 from utils.helpers import LOG_FOLDER
-from core.summary_tracker import AUTO_FOLDER, MANUAL_FOLDER
-from core.profiles_db import profiles_db
-from core.sessions import sessions_mgr
+from core.analytics.summary_tracker import AUTO_FOLDER, MANUAL_FOLDER
+from core.auth.profiles_db import profiles_db
+from core.auth.sessions import sessions_mgr
 
 HASH_RE = re.compile(r'^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$')
 

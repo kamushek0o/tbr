@@ -9,15 +9,15 @@ from flask import Blueprint, request, jsonify, Response, g
 
 from utils.config import cfg
 from utils.helpers import sanitize_csv_cell, format_file_size, LOG_FOLDER
-from core.torrent_parser import get_global_torrent_summaries, get_live_merged_summaries
-from core.summary_tracker import summary_tracker
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
-from core.private_vault import get_hidden_hashes, filter_summary_stats_for_role
-from core.torrent_targets import list_targets
-from core.health_score import enrich_live_metrics
-from core.scheduler import MIN_DELTA_SEC
-from core.widget_service import build_detailed_speed_series, build_hourly_aggregated_speed_series, compute_top_n_torrents
-from core.analytics_insights import invalidate_insights_cache, get_heatmap_365, get_records_and_comparisons
+from core.qb.torrent_parser import get_global_torrent_summaries, get_live_merged_summaries
+from core.analytics.summary_tracker import summary_tracker
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
+from core.auth.private_vault import get_hidden_hashes, filter_summary_stats_for_role
+from core.ops.torrent_targets import list_targets
+from core.analytics.health_score import enrich_live_metrics
+from core.analytics.scheduler import MIN_DELTA_SEC
+from core.analytics.widget_service import build_detailed_speed_series, build_hourly_aggregated_speed_series, compute_top_n_torrents
+from core.analytics.analytics_insights import invalidate_insights_cache, get_heatmap_365, get_records_and_comparisons
 from web.security import HASH_RE
 
 analytics_bp = Blueprint('analytics_bp', __name__)

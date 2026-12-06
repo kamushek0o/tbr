@@ -1,14 +1,14 @@
 # web/routes/deep_analytics_bp.py
 from flask import Blueprint, request, jsonify, render_template, Response, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
-from core.torrent_parser import get_global_torrent_summaries
-from core.summary_tracker import summary_tracker
-from core.private_vault import get_hidden_hashes
-from core.app_state_db import app_state_db
-from core.deep_analytics import get_rhythm_7x24, get_day_hourly_breakdown, get_storage_runway, compare_periods_ab, get_monthly_quota_status
-from core.swarm_analytics import get_tracker_survivability, get_protocol_efficiency, get_qb_slot_recommendations, find_normalized_title_groups
-from core.wrapped_service import build_wrapped_summary, export_full_inventory
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
+from core.qb.torrent_parser import get_global_torrent_summaries
+from core.analytics.summary_tracker import summary_tracker
+from core.auth.private_vault import get_hidden_hashes
+from core.ops.app_state_db import app_state_db
+from core.analytics.deep_analytics import get_rhythm_7x24, get_day_hourly_breakdown, get_storage_runway, compare_periods_ab, get_monthly_quota_status
+from core.analytics.swarm_analytics import get_tracker_survivability, get_protocol_efficiency, get_qb_slot_recommendations, find_normalized_title_groups
+from core.analytics.wrapped_service import build_wrapped_summary, export_full_inventory
 
 deep_analytics_bp = Blueprint('deep_analytics_bp', __name__)
 

@@ -1,14 +1,14 @@
 # web/routes/ux_bp.py
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
-from core.qb_api import detect_qbittorrent_port, get_live_torrent_info, set_torrent_file_prio
-from core.torrent_parser import get_global_torrent_summaries
-from core.private_vault import get_hidden_hashes
-from core.lineage_notes_events import (
+from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info, set_torrent_file_prio
+from core.qb.torrent_parser import get_global_torrent_summaries
+from core.auth.private_vault import get_hidden_hashes
+from core.ops.lineage_notes_events import (
     get_torrent_timeline, get_torrent_note, set_torrent_note,
     list_all_notes, get_activity_feed, resolve_uid
 )
-from core.file_fts_index import reindex_torrent_files, search_files_fts, build_treemap_data, get_torrent_files_paginated
+from core.ops.file_fts_index import reindex_torrent_files, search_files_fts, build_treemap_data, get_torrent_files_paginated
 from web.security import HASH_RE
 
 ux_bp = Blueprint('ux_bp', __name__)

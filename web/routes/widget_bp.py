@@ -3,9 +3,9 @@ import io
 import json
 from PIL import Image
 from flask import Blueprint, request, jsonify, Response, g
-from core.summary_tracker import summary_tracker
-from core.profiles_db import profiles_db
-from core.widget_service import get_widget_summary, render_widget_chart_png, get_pwa_icon_png
+from core.analytics.summary_tracker import summary_tracker
+from core.auth.profiles_db import profiles_db
+from core.analytics.widget_service import get_widget_summary, render_widget_chart_png, get_pwa_icon_png
 
 widget_bp = Blueprint('widget_bp', __name__)
 _FAVICON_CACHE = None
