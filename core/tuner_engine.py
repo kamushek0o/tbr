@@ -17,6 +17,7 @@ from core.tuner_telemetry import telemetry_collector
 from core.tuner_switcher import auto_switch_engine
 from core.desktop_snapshot import update_desktop_snapshot
 from core.win_cache_ctrl import win_cache_ctrl
+from core.turbo_recheck import turbo_recheck_ctrl
 
 
 class AdaptiveTunerEngine:
@@ -136,6 +137,8 @@ class AdaptiveTunerEngine:
             top_period=rm_c.get('top_period', 'all')
         )
         win_cache_ctrl.tick_auto_clean()
+        if qb_up:
+            turbo_recheck_ctrl.tick(ip, port, live)
 
         if not qb_up:
             return

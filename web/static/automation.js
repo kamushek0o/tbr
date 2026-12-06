@@ -72,6 +72,7 @@ async function loadAutomation() {
         if (typeof loadDndDigestAndTagging === 'function') loadDndDigestAndTagging();
         if (typeof loadTunerTab === 'function') loadTunerTab();
         if (typeof loadWinCacheStatus === 'function') loadWinCacheStatus();
+        if (typeof loadTurboRecheckStatus === 'function') loadTurboRecheckStatus();
     } catch (e) { console.error('[Automation] loadAutomation:', e); }
 }
 

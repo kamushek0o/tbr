@@ -15,7 +15,7 @@ REQUIRED_FILES = [
     "core/qb_actions.py", "core/automation_eval.py", "core/history_queries.py",
     "core/tuner_presets.py", "core/tuner_db.py", "core/tuner_math.py",
     "core/tuner_telemetry.py", "core/tuner_switcher.py", "core/tuner_engine.py",
-    "core/win_cache_api.py", "core/win_cache_ctrl.py",
+    "core/win_cache_api.py", "core/win_cache_ctrl.py", "core/turbo_recheck.py",
     "core/desktop_metrics.py", "core/desktop_snapshot.py",
     "core/rainmeter_env.py", "core/rainmeter_fonts.py",
     "core/rainmeter_presets.py", "core/rainmeter_templates.py", "core/rainmeter_gen.py",
@@ -33,6 +33,7 @@ REQUIRED_FILES = [
     "web/routes/inbox_ops_bp.py", "web/routes/deep_analytics_bp.py",
     "web/routes/ux_bp.py", "web/routes/hardcore_bp.py", "web/routes/merger_bp.py",
     "web/routes/tuner_bp.py", "web/routes/rainmeter_bp.py", "web/routes/win_cache_bp.py",
+    "web/routes/turbo_recheck_bp.py",
     "web/templates/error.html", "web/templates/kiosk.html",
     "web/templates/partials/tab_tools.html", "web/templates/partials/tab_hygiene_cards.html",
     "web/templates/partials/tab_net_ops.html", "web/templates/partials/tab_auto_extras.html",
@@ -46,6 +47,7 @@ REQUIRED_FILES = [
     "web/static/torrents_merger.js", "web/static/analytics_charts_render.js",
     "web/static/tuner_ui.js", "web/static/tuner_rules_ui.js",
     "web/static/rainmeter_ui.js", "web/static/win_cache_ui.js",
+    "web/static/turbo_recheck_ui.js",
 ]
 
 missing = [f for f in REQUIRED_FILES if not os.path.isfile(f)]

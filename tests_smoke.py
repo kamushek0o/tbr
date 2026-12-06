@@ -77,11 +77,24 @@ def test_flask_endpoints():
 
 
 def main():
+def test_turbo_recheck_logic():
+    from core.turbo_recheck import turbo_recheck_ctrl, CHECKING_STATES, ACTIVE_STATES
+    st = turbo_recheck_ctrl.get_state()
+    assert isinstance(st, dict) and 'is_active' in st and 'cooldown_sec' in st
+    assert 'checkingup' in CHECKING_STATES and 'uploading' in ACTIVE_STATES
+    turbo_recheck_ctrl.save_settings(enabled=1, scope_mode='SAME_DISK', cooldown_sec=15)
+    st2 = turbo_recheck_ctrl.get_state()
+    assert st2['enabled'] == 1 and st2['scope_mode'] == 'SAME_DISK' and st2['cooldown_sec'] == 15
+    turbo_recheck_ctrl.save_settings(enabled=0, scope_mode='ALL', cooldown_sec=10)
+
+
+def main():
     tests = [
         ("apply_patch --self-test", test_patcher),
         ("desktop_snapshot + log10 + format=ini", test_desktop_snapshot_and_kv),
         ("rainmeter_gen (1-col & 2-col INI)", test_rainmeter_ini_generation),
         ("win_cache cross-platform safety", test_win_cache_safety),
+        ("turbo_recheck controller & state", test_turbo_recheck_logic),
         ("Flask API & RBAC (401/403/200)", test_flask_endpoints),
     ]
     for name, fn in tests:
