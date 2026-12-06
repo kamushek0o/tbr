@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Быстрый набор смоук-тестов для tbr PRO (патчер, Rainmeter, WinCache, Flask API)."""
+"""Быстрый набор смоук-тестов для tbr PRO (патчер, Rainmeter, WinCache, Turbo-Recheck, Flask API)."""
+import time
 
 
 def test_patcher():
@@ -35,12 +36,14 @@ def test_rainmeter_ini_generation():
     assert 'ApiToken=tbr_api_test' in ini_1
     assert 'URL=#ServerURL#/api/widget/desktop?format=ini&token=#ApiToken#' in ini_1
     assert '0.0.0.0' not in ini_1 and 'ParseKV.lua' not in ini_1 and 'CURRENTCONFIGHEIGHT' not in ini_1
-    assert 'Skin ":Нет"' not in ini_1 and 'Fill LinearGradient MyBgGrad' in ini_1
+    assert 'Text "%1 (%2)"' not in ini_1 and '[MeterQbErr]' in ini_1
+    assert 'Fill LinearGradient MyBgGrad' in ini_1
     assert '[MeasureTop7Name]' in ini_1 and '[MeasureTop8Name]' not in ini_1
 
-    cfg_2 = dict(DEFAULT_RM_CONFIG, columns=2, skin_width=560)
+    cfg_2 = dict(DEFAULT_RM_CONFIG, columns=2, skin_width=560, padding=12)
     ini_2 = generate_rainmeter_ini(cfg_2, 'http://127.0.0.1:5000', 'tok')
     assert 'SkinWidth=560' in ini_2
+    assert 'X=286' in ini_2 and 'W=262' in ini_2
 
 
 def test_win_cache_safety():
@@ -53,6 +56,47 @@ def test_win_cache_safety():
         assert ok is False
         ok_uac, _ = request_uac_elevation()
         assert ok_uac is False
+
+
+def test_turbo_recheck_logic():
+    import core.turbo_recheck as tr_mod
+    from core.turbo_recheck import turbo_recheck_ctrl, INACTIVE_STATES, is_actual_checking_state
+    from core.app_state_db import app_state_db
+
+    prev = turbo_recheck_ctrl.get_state()
+    orig_send = tr_mod.send_qb_command
+    calls = []
+    tr_mod.send_qb_command = lambda ip, port, act, hashes: (calls.append((act, hashes)), True)[1]
+    try:
+        assert 'pausedup' in INACTIVE_STATES
+        assert is_actual_checking_state('checkingUP') is True
+        assert is_actual_checking_state('checkingResumeData') is False
+
+        turbo_recheck_ctrl.save_settings(enabled=1, scope_mode='ALL', cooldown_sec=3, pause_checked_on_finish=1)
+        turbo_recheck_ctrl.tick('127.0.0.1', 8080, {'A' * 40: {'state': 'checkingResumeData', 'save_path': 'D:\\t'}})
+        assert turbo_recheck_ctrl.get_state()['is_active'] == 0
+
+        turbo_recheck_ctrl.tick('127.0.0.1', 8080, {'A' * 40: {'state': 'checkingUP', 'save_path': 'D:\\t'}, 'B' * 40: {'state': 'uploading', 'save_path': 'D:\\t'}})
+        st_mid = turbo_recheck_ctrl.get_state()
+        assert st_mid['is_active'] == 1 and ('B' * 40) in st_mid['paused_hashes']
+        assert ('stop', 'B' * 40) in calls
+
+        with app_state_db._lock, app_state_db._get_conn() as conn:
+            conn.execute("UPDATE turbo_recheck_state SET last_check_seen_at = ? WHERE id = 1", (time.time() - 10,))
+        turbo_recheck_ctrl.tick('127.0.0.1', 8080, {'A' * 40: {'state': 'uploading', 'save_path': 'D:\\t'}, 'B' * 40: {'state': 'pausedUP', 'save_path': 'D:\\t'}})
+        assert turbo_recheck_ctrl.get_state()['is_active'] == 0
+        assert ('stop', 'A' * 40) in calls and ('start', 'B' * 40) in calls
+    finally:
+        tr_mod.send_qb_command = orig_send
+        turbo_recheck_ctrl._observed_checking_hashes.clear()
+        with app_state_db._lock, app_state_db._get_conn() as conn:
+            conn.execute("UPDATE turbo_recheck_state SET is_active = 0, paused_hashes_json = '[]', checked_hashes_json = '[]', target_drive = '' WHERE id = 1")
+        turbo_recheck_ctrl.save_settings(
+            enabled=prev.get('enabled', 0),
+            scope_mode=prev.get('scope_mode', 'ALL'),
+            cooldown_sec=prev.get('cooldown_sec', 10),
+            pause_checked_on_finish=prev.get('pause_checked_on_finish', 1)
+        )
 
 
 def test_flask_endpoints():
@@ -74,25 +118,6 @@ def test_flask_endpoints():
             assert cl.get('/api/rainmeter/status', headers={'Authorization': f'Bearer {tok}'}).status_code == 403
     finally:
         app.config['IS_EXPOSED'] = prev_exposed
-
-
-def main():
-def test_turbo_recheck_logic():
-    from core.turbo_recheck import turbo_recheck_ctrl, INACTIVE_STATES
-    prev = turbo_recheck_ctrl.get_state()
-    try:
-        assert isinstance(prev, dict) and 'is_active' in prev and 'cooldown_sec' in prev
-        assert 'pausedup' in INACTIVE_STATES
-        turbo_recheck_ctrl.save_settings(enabled=1, scope_mode='SAME_DISK', cooldown_sec=15, pause_checked_on_finish=1)
-        st2 = turbo_recheck_ctrl.get_state()
-        assert st2['enabled'] == 1 and st2['scope_mode'] == 'SAME_DISK' and st2['cooldown_sec'] == 15 and st2['pause_checked_on_finish'] == 1
-    finally:
-        turbo_recheck_ctrl.save_settings(
-            enabled=prev.get('enabled', 1),
-            scope_mode=prev.get('scope_mode', 'ALL'),
-            cooldown_sec=prev.get('cooldown_sec', 10),
-            pause_checked_on_finish=prev.get('pause_checked_on_finish', 1)
-        )
 
 
 def main():

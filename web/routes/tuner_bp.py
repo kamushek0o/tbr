@@ -59,7 +59,10 @@ def api_tuner_settings():
     d = request.get_json(silent=True) or {}
     upd = {}
     if 'poll_interval_sec' in d:
-        upd['poll_interval_sec'] = max(2, min(30, int(d.get('poll_interval_sec') or 3)))
+        try:
+            upd['poll_interval_sec'] = max(2, min(30, int(d.get('poll_interval_sec') or 3)))
+        except (ValueError, TypeError):
+            return jsonify({'success': False, 'error': 'Некорректный poll_interval_sec'}), 400
     if 'default_profile_id' in d and str(d['default_profile_id']) in get_tuner_profiles_map():
         upd['default_profile_id'] = str(d['default_profile_id'])
     if d.get('override_policy') in ('2h', 'until_window', 'until_rule'):
@@ -109,18 +112,21 @@ def api_tuner_rules():
     if request.method == 'GET':
         return jsonify({'rules': list_switch_rules()})
     d = request.get_json(silent=True) or {}
-    if d.get('delete_id'):
-        delete_switch_rule(d['delete_id'])
-        return jsonify({'success': True, 'rules': list_switch_rules()})
-    if d.get('move_id') and d.get('direction') in ('up', 'down'):
-        move_switch_rule(d['move_id'], d['direction'])
-        return jsonify({'success': True, 'rules': list_switch_rules()})
-    rid = save_switch_rule(
-        d.get('id'), d.get('name', 'Правило'),
-        d.get('enabled', True), d.get('target_profile_id', 'comfort'),
-        d.get('config') or {}
-    )
-    return jsonify({'success': True, 'id': rid, 'rules': list_switch_rules()})
+    try:
+        if d.get('delete_id'):
+            delete_switch_rule(int(d['delete_id']))
+            return jsonify({'success': True, 'rules': list_switch_rules()})
+        if d.get('move_id') and d.get('direction') in ('up', 'down'):
+            move_switch_rule(int(d['move_id']), d['direction'])
+            return jsonify({'success': True, 'rules': list_switch_rules()})
+        rid = save_switch_rule(
+            d.get('id'), d.get('name', 'Правило'),
+            d.get('enabled', True), d.get('target_profile_id', 'comfort'),
+            d.get('config') or {}
+        )
+        return jsonify({'success': True, 'id': rid, 'rules': list_switch_rules()})
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректные параметры правила'}), 400
 
 
 @tuner_bp.route('/api/tuner/processes')

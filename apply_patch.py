@@ -4,16 +4,13 @@
 Поддерживает два режима:
   1. Целиком файл (Legacy): перезаписывает или создает файл с нуля.
   2. Точечные правки (Search/Replace): заменяет конкретные функции/блоки:
-     <<<<<<< SEARCH
-     новый код
-     =======
-     новый код
-     >>>>>>> REPLACE
+     <<<<<<< SEARCH  -> старый код -> ======= -> новый код -> >>>>>>> REPLACE
 Использование:
     python apply_patch.py              # читает patch.md
     python apply_patch.py my_fix.md    # читает указанный .md
     python apply_patch.py --dry-run    # только показать, что изменится
     python apply_patch.py --self-test  # прогнать автотесты патчера
+    python apply_patch.py --gui        # открыть Patcher Studio GUI
 """
 import os
 import re
@@ -25,9 +22,9 @@ HEADER_RE = re.compile(r"^#{2,6}\s+`([^`\r\n]+)`")
 FENCE_RE = re.compile(r"^(`{3,})(.*)$")
 KNOWN_NO_EXT = {"Dockerfile", "Makefile", "VERSION", "v", "d"}
 
-SEARCH_START = "<<<<<<< SEARCH"
-DIVIDER = "======="
-REPLACE_END = ">>>>>>> REPLACE"
+SEARCH_START = "<" * 7 + " SEARCH"
+DIVIDER = "=" * 7
+REPLACE_END = ">" * 7 + " REPLACE"
 
 
 def _read_utf8_norm(path: Path) -> str:
@@ -50,7 +47,7 @@ def _is_valid_rel_path(raw: str) -> bool:
 
 
 def parse_search_replace_blocks(raw_content: str) -> list[tuple[str, str]]:
-    """Парсит блоки вида <<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE"""
+    """Парсит блоки Search/Replace, маркеры строго в 0-й колонке."""
     lines = raw_content.splitlines(keepends=True)
     blocks = []
     state = "OUTSIDE"
@@ -58,19 +55,19 @@ def parse_search_replace_blocks(raw_content: str) -> list[tuple[str, str]]:
     replace_buf = []
 
     for line in lines:
-        stripped = line.strip()
+        raw_line = line.rstrip("\r\n")
         if state == "OUTSIDE":
-            if stripped == SEARCH_START:
+            if raw_line == SEARCH_START:
                 state = "SEARCH"
                 search_buf = []
         elif state == "SEARCH":
-            if stripped == DIVIDER:
+            if raw_line == DIVIDER:
                 state = "REPLACE"
                 replace_buf = []
             else:
                 search_buf.append(line)
         elif state == "REPLACE":
-            if stripped == REPLACE_END:
+            if raw_line == REPLACE_END:
                 state = "OUTSIDE"
                 blocks.append(("".join(search_buf), "".join(replace_buf)))
                 search_buf = []
@@ -264,6 +261,10 @@ def run_self_test() -> int:
 
 def main():
     args = sys.argv[1:]
+    if "--gui" in args:
+        import patcher_gui
+        patcher_gui.launch_gui()
+        return
     if "--self-test" in args:
         sys.exit(run_self_test())
 

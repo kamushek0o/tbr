@@ -9,7 +9,7 @@ from utils.helpers import APP_DATA_DIR, BT_BACKUP_PATH, format_file_size, write_
 from core.app_state_db import app_state_db
 from core.torrent_parser import get_all_torrents
 from core.qb_api import detect_qbittorrent_port, get_live_torrent_info
-from core.private_vault import get_hidden_hashes
+from core.private_vault import get_hidden_hashes, get_vault_settings
 
 ARCHIVE_DIR = os.path.join(APP_DATA_DIR, "torrent_archive")
 os.makedirs(ARCHIVE_DIR, exist_ok=True)
@@ -35,6 +35,13 @@ def _ensure_table():
 
 
 _ensure_table()
+
+
+def _is_row_hidden_by_tags(tags_str, vault_tags):
+    if not vault_tags or not tags_str:
+        return False
+    row_tags = {x.strip().lower() for x in str(tags_str).split(',') if x.strip()}
+    return bool(row_tags & vault_tags)
 
 
 def sync_torrent_archive():
@@ -98,10 +105,12 @@ def list_archived_torrents(query='', tag='', role='admin'):
     q = str(query or '').strip().lower()
     tg = str(tag or '').strip().lower()
     hidden = set()
+    vault_tags = set()
     if role != 'admin':
         ip, port = detect_qbittorrent_port(cfg.config)
         live = get_live_torrent_info(ip, port) if port else {}
         hidden = get_hidden_hashes(live)
+        vault_tags = set(get_vault_settings().get('tags') or [])
 
     with app_state_db._lock:
         try:
@@ -112,7 +121,7 @@ def list_archived_torrents(query='', tag='', role='admin'):
 
     out = []
     for r in rows:
-        if r['hash_id'] in hidden:
+        if r['hash_id'] in hidden or _is_row_hidden_by_tags(r.get('tags'), vault_tags):
             continue
         if q and q not in r['name'].lower() and q not in r['hash_id'].lower() and q not in r['uid'].lower():
             continue
@@ -130,6 +139,16 @@ def get_archived_torrent_bytes(t_hash, role='admin'):
         live = get_live_torrent_info(ip, port) if port else {}
         if hl in get_hidden_hashes(live):
             return None, None
+        vault_tags = set(get_vault_settings().get('tags') or [])
+        if vault_tags:
+            with app_state_db._lock:
+                try:
+                    with app_state_db._get_conn() as conn:
+                        row = conn.execute("SELECT tags FROM torrent_archive_index WHERE hash_id = ?", (hl,)).fetchone()
+                        if row and _is_row_hidden_by_tags(row['tags'], vault_tags):
+                            return None, None
+                except Exception:
+                    pass
     gz_path = os.path.join(ARCHIVE_DIR, hl + '.torrent.gz')
     if not os.path.isfile(gz_path):
         return None, None

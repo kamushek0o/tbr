@@ -118,8 +118,12 @@ def api_onboarding_complete():
             cfg.set('WebUI_User', str(d.get('qb_user')).strip())
         if d.get('qb_password'):
             cfg.set('WebUI_Password', str(d.get('qb_password')))
-        if d.get('max_channel_mbps'):
-            cfg.set('Max_Channel_Mbps', str(max(10, min(100000, int(d.get('max_channel_mbps'))))))
+        if d.get('max_channel_mbps') is not None:
+            try:
+                mbps = max(10, min(100000, int(d.get('max_channel_mbps'))))
+            except (ValueError, TypeError):
+                return jsonify({'success': False, 'error': 'Некорректное значение Max_Channel_Mbps'}), 400
+            cfg.set('Max_Channel_Mbps', str(mbps))
         if d.get('monitored_disk') is not None:
             cfg.set('Monitored_Disk_Path', str(d.get('monitored_disk')).strip())
     cfg.set('Onboarding_Completed', 'True')

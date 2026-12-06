@@ -73,13 +73,13 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
 
     has_qb_st = bool(c.get('show_qb_status', True) and layout != 'compact')
     finish_act = (
-        'FinishAction=[!SetOption MeterQbStatus Text "%1 (%2)"][!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]'
+        'FinishAction=[!HideMeter MeterQbErr][!ShowMeter MeterQbStatus][!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]'
         if has_qb_st else
         'FinishAction=[!UpdateMeasureGroup DesktopData][!UpdateMeter *][!Redraw]'
     )
     err_acts = [
-        'OnConnectErrorAction=[!SetOption MeterQbStatus Text "offline (Нет связи с tbr)"][!UpdateMeter MeterQbStatus][!Redraw]',
-        'OnDownloadErrorAction=[!SetOption MeterQbStatus Text "offline (Ошибка HTTP tbr)"][!UpdateMeter MeterQbStatus][!Redraw]',
+        'OnConnectErrorAction=[!HideMeter MeterQbStatus][!SetOption MeterQbErr Text "offline (Нет связи с tbr)"][!ShowMeter MeterQbErr][!UpdateMeter MeterQbErr][!Redraw]',
+        'OnDownloadErrorAction=[!HideMeter MeterQbStatus][!SetOption MeterQbErr Text "offline (Ошибка HTTP tbr)"][!ShowMeter MeterQbErr][!UpdateMeter MeterQbErr][!Redraw]',
     ] if has_qb_st else []
 
     body = [
@@ -108,37 +108,38 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
 
     meters, ver = [], get_app_version()
 
-    def _emit_block(b_id, bw, bx_pad, cur_y):
+    def _emit_block(b_id, col_x, col_w, cur_y):
         if b_id == 'header':
-            return build_header_block(c, layout, bw, bx_pad, cur_y, fs_title, fs_small, ver)
+            return build_header_block(c, layout, col_x, col_w, cur_y, fs_title, fs_small, ver)
         if b_id == 'speed_hist':
-            return build_speed_hist_block(c, bw, bx_pad, cur_y, fs_val, fs_small, cap_def, sp_key, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t))
+            return build_speed_hist_block(c, col_x, col_w, cur_y, fs_val, fs_small, cap_def, sp_key, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t))
         if b_id == 'bars_24h':
-            return build_bars_24h_block(c, bw, bx_pad, cur_y, fs_small)
+            return build_bars_24h_block(c, col_x, col_w, cur_y, fs_small)
         if b_id == 'gauges':
-            return build_gauges_block(c, bw, bx_pad, cur_y, fs_small, fs_title, cap_mbps)
+            return build_gauges_block(c, col_x, col_w, cur_y, fs_small, fs_title, cap_mbps)
         if b_id == 'tuner':
-            return build_tuner_block(c, bw, bx_pad, cur_y, fs_small)
+            return build_tuner_block(c, col_x, col_w, cur_y, fs_small)
         if b_id == 'top_n':
-            return build_topn_block(c, bw, bx_pad, cur_y, fs_small)
+            return build_topn_block(c, col_x, col_w, cur_y, fs_small)
         return [], cur_y
 
     if cols == 1:
         y = pad
+        col_w = max(80, w - pad * 2)
         for b_id in block_order:
-            blk, y = _emit_block(b_id, w, pad, y)
+            blk, y = _emit_block(b_id, pad, col_w, y)
             meters += blk
         skin_h = max(60, y + pad - 4)
     else:
-        col_w = (w - pad * 3) // 2
+        col_w = max(80, (w - pad * 3) // 2)
         half = (len(block_order) + 1) // 2
         y_l, y_r = pad, pad
         for b_id in block_order[:half]:
-            blk, y_l = _emit_block(b_id, pad + col_w, pad, y_l)
+            blk, y_l = _emit_block(b_id, pad, col_w, y_l)
             meters += blk
-        r_pad = pad * 2 + col_w
+        r_x = pad * 2 + col_w
         for b_id in block_order[half:]:
-            blk, y_r = _emit_block(b_id, w, r_pad, y_r)
+            blk, y_r = _emit_block(b_id, r_x, col_w, y_r)
             meters += blk
         skin_h = max(60, max(y_l, y_r) + pad - 4)
 

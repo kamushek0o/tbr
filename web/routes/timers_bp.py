@@ -181,7 +181,11 @@ def api_tagging_toggle():
     if g.get('role') != 'admin':
         return jsonify({'success': False}), 403
     rid = (request.get_json(silent=True) or {}).get('id')
-    return jsonify({'success': bool(rid and toggle_tagging_rule(rid))})
+    try:
+        rid_i = int(rid)
+    except (ValueError, TypeError):
+        return jsonify({'success': False}), 400
+    return jsonify({'success': bool(rid_i and toggle_tagging_rule(rid_i))})
 
 
 @timers_bp.route('/api/tagging/rules/delete', methods=['POST'])
@@ -189,7 +193,11 @@ def api_tagging_delete():
     if g.get('role') != 'admin':
         return jsonify({'success': False}), 403
     rid = (request.get_json(silent=True) or {}).get('id')
-    return jsonify({'success': bool(rid and delete_tagging_rule(rid))})
+    try:
+        rid_i = int(rid)
+    except (ValueError, TypeError):
+        return jsonify({'success': False}), 400
+    return jsonify({'success': bool(rid_i and delete_tagging_rule(rid_i))})
 
 
 @timers_bp.route('/api/notifications/schedule', methods=['GET', 'POST'])
@@ -202,6 +210,12 @@ def api_notifications_schedule():
     data = request.get_json(silent=True) or {}
     dnd, dig = data.get('dnd') or {}, data.get('digest') or {}
 
+    try:
+        dig_hour = max(0, min(23, int(dig.get('hour', 21) or 21)))
+        dig_wd = max(0, min(6, int(dig.get('weekday', 6) or 6)))
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректное расписание дайджеста'}), 400
+
     cfg.set('DND_Enabled', str(bool(dnd.get('enabled', False))))
     cfg.set('DND_Start', str(dnd.get('start', '23:00'))[:5] or '23:00')
     cfg.set('DND_End', str(dnd.get('end', '08:00'))[:5] or '08:00')
@@ -212,8 +226,8 @@ def api_notifications_schedule():
     if d_mode not in ('off', 'daily', 'weekly'):
         d_mode = 'off'
     cfg.set('Digest_Mode', d_mode)
-    cfg.set('Digest_Hour', str(max(0, min(23, int(dig.get('hour', 21) or 21)))))
-    cfg.set('Digest_Weekday', str(max(0, min(6, int(dig.get('weekday', 6) or 6)))))
+    cfg.set('Digest_Hour', str(dig_hour))
+    cfg.set('Digest_Weekday', str(dig_wd))
     cfg.save()
 
     app_state_db.add_audit_event('automation', 'Расписание DND/Дайджеста', f'dnd={dnd.get("enabled")}, digest={d_mode}', actor=_actor())

@@ -3,6 +3,8 @@ import os
 from flask import Blueprint, request, jsonify, g
 from core.orphan_scanner import get_download_roots, scan_orphan_entries, delete_orphan_entries
 from core.private_vault import get_vault_settings, save_vault_settings
+from core.desktop_snapshot import invalidate_desktop_cache
+from core.analytics_insights import invalidate_insights_cache
 from core.app_state_db import app_state_db
 
 tools_bp = Blueprint('tools_bp', __name__)
@@ -71,5 +73,7 @@ def api_vault_settings():
         return jsonify(get_vault_settings())
     data = request.get_json(silent=True) or {}
     saved = save_vault_settings(data.get('tags', ''), data.get('aggregate_mode', 'exclude'))
+    invalidate_desktop_cache()
+    invalidate_insights_cache()
     app_state_db.add_audit_event('system', 'Private Vault обновлён', f"tags={','.join(saved['tags'])}", actor=_actor_name())
     return jsonify({'success': True, **saved})

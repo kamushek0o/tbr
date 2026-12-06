@@ -1,12 +1,8 @@
 # core/automation.py
-import os
-import json
 import time
-import sqlite3
 import threading
-from contextlib import contextmanager
 from utils.config import cfg
-from utils.helpers import APP_DATA_DIR, format_file_size, write_log, write_error_log
+from utils.helpers import format_file_size, write_log, write_error_log
 from core.qb_api import (
     detect_qbittorrent_port, check_qb_api_alive, get_live_torrent_info,
     send_qb_command, add_torrent_tags, remove_torrent_tags
@@ -26,6 +22,7 @@ from core.achievements import evaluate_achievements
 from core.autopilot_extras import tick_autopilot_extras
 from core.hdd_smart_queue import tick_recheck_queue
 from core.lineage_notes_events import record_torrent_event
+from core.automation_db import AutomationDB
 from core.automation_eval import (  # noqa: F401
     VALID_TIME_MODES, VALID_SPEED_OPS, format_duration_ru,
     parse_reset_rule_ids, cleanup_deleted_rule_refs,
@@ -35,221 +32,38 @@ from core.automation_eval import (  # noqa: F401
 
 class AutomationEngine:
     def __init__(self):
-        self.db_file = os.path.join(APP_DATA_DIR, "automation.db")
-        self._lock = threading.RLock()
+        self.db = AutomationDB()
+        self.db_file = self.db.db_file
+        self._lock = self.db._lock
         self._running = False
         self._thread = None
-        self._init_db()
 
-    @contextmanager
     def _get_conn(self):
-        conn = sqlite3.connect(self.db_file, timeout=30.0)
-        conn.execute("PRAGMA busy_timeout = 30000;")
-        conn.execute("PRAGMA foreign_keys=ON;")
-        conn.row_factory = sqlite3.Row
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-
-    def _init_db(self):
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    conn.execute("PRAGMA journal_mode=WAL;")
-                    conn.executescript("""
-                        CREATE TABLE IF NOT EXISTS rules (
-                            id INTEGER PRIMARY KEY AUTOINCREMENT,
-                            name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
-                            time_mode TEXT NOT NULL DEFAULT 'seeding_time',
-                            min_ratio REAL NOT NULL DEFAULT 0, min_seed_days REAL NOT NULL DEFAULT 0,
-                            min_uploaded_bytes INTEGER NOT NULL DEFAULT 0,
-                            speed_op TEXT NOT NULL DEFAULT '', speed_bytes REAL NOT NULL DEFAULT 0,
-                            speed_window_min INTEGER NOT NULL DEFAULT 60,
-                            action_pause INTEGER NOT NULL DEFAULT 0, action_tag TEXT NOT NULL DEFAULT '',
-                            action_remove_tag TEXT NOT NULL DEFAULT '', notify INTEGER NOT NULL DEFAULT 1,
-                            reset_notified_rule_ids TEXT NOT NULL DEFAULT '[]',
-                            auto_reset_on_exit INTEGER NOT NULL DEFAULT 1,
-                            min_notify_cooldown_sec INTEGER NOT NULL DEFAULT 300
-                        );
-                        CREATE TABLE IF NOT EXISTS notified_events (
-                            rule_id INTEGER NOT NULL, hash_id TEXT NOT NULL, triggered_at REAL NOT NULL,
-                            already_notified INTEGER NOT NULL DEFAULT 1,
-                            last_notified_ts REAL NOT NULL DEFAULT 0,
-                            is_active_state INTEGER NOT NULL DEFAULT 1,
-                            PRIMARY KEY (rule_id, hash_id), FOREIGN KEY (rule_id) REFERENCES rules(id) ON DELETE CASCADE
-                        );
-                    """)
-                    cur = conn.cursor()
-                    r_cols = {r['name'] for r in cur.execute("PRAGMA table_info(rules)").fetchall()}
-                    for col_name, col_def in [
-                        ("time_mode", "TEXT NOT NULL DEFAULT 'seeding_time'"),
-                        ("min_uploaded_bytes", "INTEGER NOT NULL DEFAULT 0"),
-                        ("speed_op", "TEXT NOT NULL DEFAULT ''"),
-                        ("speed_bytes", "REAL NOT NULL DEFAULT 0"),
-                        ("speed_window_min", "INTEGER NOT NULL DEFAULT 60"),
-                        ("action_remove_tag", "TEXT NOT NULL DEFAULT ''"),
-                        ("reset_notified_rule_ids", "TEXT NOT NULL DEFAULT '[]'"),
-                        ("auto_reset_on_exit", "INTEGER NOT NULL DEFAULT 1"),
-                        ("min_notify_cooldown_sec", "INTEGER NOT NULL DEFAULT 300")
-                    ]:
-                        if col_name not in r_cols:
-                            cur.execute(f"ALTER TABLE rules ADD COLUMN {col_name} {col_def}")
-
-                    ev_cols = {r['name'] for r in cur.execute("PRAGMA table_info(notified_events)").fetchall()}
-                    for col_name, col_def in [
-                        ("already_notified", "INTEGER NOT NULL DEFAULT 1"),
-                        ("last_notified_ts", "REAL NOT NULL DEFAULT 0"),
-                        ("is_active_state", "INTEGER NOT NULL DEFAULT 1")
-                    ]:
-                        if col_name not in ev_cols:
-                            cur.execute(f"ALTER TABLE notified_events ADD COLUMN {col_name} {col_def}")
-                    cur.execute("UPDATE notified_events SET last_notified_ts = triggered_at WHERE last_notified_ts = 0 AND already_notified = 1")
-            except Exception as e:
-                write_error_log("Инициализация automation.db", e)
+        return self.db._get_conn()
 
     def get_rules(self):
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    rows = [dict(r) for r in conn.execute("SELECT * FROM rules ORDER BY id DESC").fetchall()]
-                    valid_ids = {r['id'] for r in rows}
-                    for r in rows:
-                        r['reset_notified_rule_ids'] = parse_reset_rule_ids(r.get('reset_notified_rule_ids'), self_rule_id=r['id'], valid_ids=valid_ids)
-                        r['auto_reset_on_exit'] = bool(r.get('auto_reset_on_exit', 1))
-                        r['min_notify_cooldown_sec'] = max(0, int(r.get('min_notify_cooldown_sec', 300) or 0))
-                    return rows
-            except Exception:
-                return []
+        return self.db.get_rules()
 
-    def add_rule(self, name, min_ratio, min_seed_days, action_pause, action_tag, notify,
-                 time_mode='seeding_time', min_uploaded_bytes=0, speed_op='', speed_bytes=0.0,
-                 speed_window_min=60, action_remove_tag='', reset_notified_rule_ids=None,
-                 auto_reset_on_exit=True, min_notify_cooldown_sec=300):
-        t_mode = time_mode if time_mode in VALID_TIME_MODES else 'seeding_time'
-        s_op = speed_op if speed_op in VALID_SPEED_OPS else ''
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    valid_ids = {r['id'] for r in conn.execute("SELECT id FROM rules").fetchall()}
-                    reset_ids = parse_reset_rule_ids(reset_notified_rule_ids, valid_ids=valid_ids)
-                    cur = conn.cursor()
-                    cur.execute(
-                        """INSERT INTO rules (name, enabled, time_mode, min_ratio, min_seed_days, min_uploaded_bytes,
-                               speed_op, speed_bytes, speed_window_min, action_pause, action_tag, action_remove_tag,
-                               notify, reset_notified_rule_ids, auto_reset_on_exit, min_notify_cooldown_sec)
-                           VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (name, t_mode, float(min_ratio), float(min_seed_days), int(min_uploaded_bytes),
-                         s_op, float(speed_bytes), max(1, int(speed_window_min)),
-                         1 if action_pause else 0, action_tag.strip(), action_remove_tag.strip(),
-                         1 if notify else 0, json.dumps(reset_ids), 1 if auto_reset_on_exit else 0,
-                         max(0, min(86400, int(min_notify_cooldown_sec))))
-                    )
-                    return cur.lastrowid
-            except Exception as e:
-                write_error_log("Ошибка add_rule", e)
-                return None
+    def add_rule(self, *args, **kwargs):
+        return self.db.add_rule(*args, **kwargs)
 
-    def update_rule(self, rule_id, name, min_ratio, min_seed_days, action_pause, action_tag, notify,
-                    time_mode='seeding_time', min_uploaded_bytes=0, speed_op='', speed_bytes=0.0,
-                    speed_window_min=60, action_remove_tag='', reset_notified_rule_ids=None,
-                    auto_reset_on_exit=True, min_notify_cooldown_sec=300):
-        t_mode = time_mode if time_mode in VALID_TIME_MODES else 'seeding_time'
-        s_op = speed_op if speed_op in VALID_SPEED_OPS else ''
-        rid = int(rule_id)
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    valid_ids = {r['id'] for r in conn.execute("SELECT id FROM rules").fetchall()}
-                    reset_ids = parse_reset_rule_ids(reset_notified_rule_ids, self_rule_id=rid, valid_ids=valid_ids)
-                    cur = conn.cursor()
-                    cur.execute(
-                        """UPDATE rules SET name = ?, time_mode = ?, min_ratio = ?, min_seed_days = ?, min_uploaded_bytes = ?,
-                               speed_op = ?, speed_bytes = ?, speed_window_min = ?, action_pause = ?, action_tag = ?,
-                               action_remove_tag = ?, notify = ?, reset_notified_rule_ids = ?,
-                               auto_reset_on_exit = ?, min_notify_cooldown_sec = ? WHERE id = ?""",
-                        (name, t_mode, float(min_ratio), float(min_seed_days), int(min_uploaded_bytes),
-                         s_op, float(speed_bytes), max(1, int(speed_window_min)),
-                         1 if action_pause else 0, action_tag.strip(), action_remove_tag.strip(),
-                         1 if notify else 0, json.dumps(reset_ids), 1 if auto_reset_on_exit else 0,
-                         max(0, min(86400, int(min_notify_cooldown_sec))), rid)
-                    )
-                    updated = cur.rowcount > 0
-                    cur.execute("DELETE FROM notified_events WHERE rule_id = ?", (rid,))
-                    return updated
-            except Exception as e:
-                write_error_log("Ошибка update_rule", e)
-                return False
+    def update_rule(self, *args, **kwargs):
+        return self.db.update_rule(*args, **kwargs)
 
     def toggle_rule(self, rule_id):
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    conn.execute("UPDATE rules SET enabled = 1 - enabled WHERE id = ?", (int(rule_id),))
-                    return True
-            except Exception:
-                return False
+        return self.db.toggle_rule(rule_id)
 
     def delete_rule(self, rule_id):
-        rid = int(rule_id)
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    cleanup_deleted_rule_refs(conn, rid)
-                    conn.execute("DELETE FROM rules WHERE id = ?", (rid,))
-                    return True
-            except Exception:
-                return False
+        return self.db.delete_rule(rule_id)
 
     def _get_event_state(self, rule_id, t_hash):
-        hl = str(t_hash or '').lower()
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    row = conn.execute(
-                        "SELECT already_notified, last_notified_ts, is_active_state FROM notified_events WHERE rule_id = ? AND hash_id = ?",
-                        (int(rule_id), hl)
-                    ).fetchone()
-                    return dict(row) if row else None
-            except Exception:
-                return None
+        return self.db.get_event_state(rule_id, t_hash)
 
     def _save_event_state(self, rule_id, t_hash, already_notified, last_notified_ts, is_active_state):
-        hl = str(t_hash or '').lower()
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    conn.execute(
-                        """INSERT INTO notified_events (rule_id, hash_id, triggered_at, already_notified, last_notified_ts, is_active_state)
-                           VALUES (?, ?, ?, ?, ?, ?)
-                           ON CONFLICT(rule_id, hash_id) DO UPDATE SET
-                             triggered_at = excluded.triggered_at,
-                             already_notified = excluded.already_notified,
-                             last_notified_ts = excluded.last_notified_ts,
-                             is_active_state = excluded.is_active_state""",
-                        (int(rule_id), hl, time.time(), 1 if already_notified else 0, float(last_notified_ts or 0), 1 if is_active_state else 0)
-                    )
-            except Exception as e:
-                write_error_log("_save_event_state", e)
+        return self.db.save_event_state(rule_id, t_hash, already_notified, last_notified_ts, is_active_state)
 
     def _reset_targets_for_hash(self, target_rule_ids, t_hash):
-        if not target_rule_ids:
-            return
-        hl = str(t_hash or '').lower()
-        with self._lock:
-            try:
-                with self._get_conn() as conn:
-                    placeholders = ','.join('?' for _ in target_rule_ids)
-                    conn.execute(
-                        f"UPDATE notified_events SET already_notified = 0 WHERE hash_id = ? AND rule_id IN ({placeholders})",
-                        (hl, *[int(x) for x in target_rule_ids])
-                    )
-            except Exception as e:
-                write_error_log("_reset_targets_for_hash", e)
+        return self.db.reset_targets_for_hash(target_rule_ids, t_hash)
 
     def dry_run(self, rule_id=None):
         ip, port = detect_qbittorrent_port(cfg.config)

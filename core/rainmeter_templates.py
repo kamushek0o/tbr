@@ -4,7 +4,7 @@
 def wp_child(name, key, default_val='0.0', max_val=None):
     lines = [
         f"[{name}]", "Measure=Plugin", "Plugin=WebParser", "URL=[MeasureWeb]",
-        f"RegExp=(?m)^{key}=([^\\r\\n]*)", "StringIndex=1", "StringIndex2=1",
+        f"RegExp=(?m)^{key}=([^\\r\\n]*)", "StringIndex=1",
         f'Substitute="":"{default_val}"', "Group=DesktopData",
     ]
     if max_val is not None:
@@ -12,31 +12,35 @@ def wp_child(name, key, default_val='0.0', max_val=None):
     return lines
 
 
-def build_header_block(c, layout, skin_w, pad, y, fs_title, fs_small, app_version):
+def build_header_block(c, layout, col_x, col_w, y, fs_title, fs_small, app_version):
     lines = [
-        "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", "X=#Pad#", f"Y={y}",
+        "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", f"X={col_x}", f"Y={y}",
         f"Text=tbr PRO v{app_version}", "FontColor=#AccCol#", f"FontSize={fs_title}", "FontWeight=800",
         'LeftMouseUpAction=["#ServerURL#"]',
     ]
     if c.get('show_qb_status', True) and layout != 'compact':
+        rx = col_x + col_w
         lines += (
             wp_child("MeasureQbStatus", "qb_status", "waiting")
             + wp_child("MeasureAlertText", "alert_text", "Ожидание...")
             + [
                 "[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText",
                 "MeasureName=MeasureQbStatus", "MeasureName2=MeasureAlertText",
-                f"X=({skin_w}-#Pad#)", f"Y={y}", "StringAlign=Right",
+                f"X={rx}", f"Y={y}", "StringAlign=Right",
                 "Text=%1 (%2)", "FontColor=#MutCol#", f"FontSize={fs_small}",
+                "[MeterQbErr]", "Meter=String", "MeterStyle=StyleText",
+                f"X={rx}", f"Y={y}", "StringAlign=Right",
+                "Text=offline", "FontColor=#MutCol#", f"FontSize={fs_small}", "Hidden=1",
             ]
         )
     y += fs_title + 10
     return lines, y
 
 
-def build_speed_hist_block(c, skin_w, pad, y, fs_val, fs_small, cap_def, sp_key, unit_lbl, up_rgb, dl_rgb):
+def build_speed_hist_block(c, col_x, col_w, y, fs_val, fs_small, cap_def, sp_key, unit_lbl, up_rgb, dl_rgb):
     max_num = max(0.1, float(cap_def or 100.0))
-    plot_w = skin_w - pad * 2
     gh = int(c.get('graph_height', 56))
+    rx = col_x + col_w
 
     lines = (
         wp_child("MeasureUp", f"up_{sp_key}", "0.0", max_val=max_num)
@@ -45,71 +49,69 @@ def build_speed_hist_block(c, skin_w, pad, y, fs_val, fs_small, cap_def, sp_key,
     if c.get('show_speed', True):
         lines += [
             "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureUp",
-            "X=#Pad#", f"Y={y}", f"Text=UP: %1 {unit_lbl}", f"FontColor={up_rgb},255", f"FontSize={fs_val}", "FontWeight=700",
+            f"X={col_x}", f"Y={y}", f"Text=UP: %1 {unit_lbl}", f"FontColor={up_rgb},255", f"FontSize={fs_val}", "FontWeight=700",
             "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureDl",
-            f"X=({skin_w}-#Pad#)", f"Y={y}", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={dl_rgb},255", f"FontSize={fs_val}",
+            f"X={rx}", f"Y={y}", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={dl_rgb},255", f"FontSize={fs_val}",
         ]
         y += fs_val + 8
 
     if c.get('show_graph', True):
         lines += [
-            "[MeterGraphBg]", "Meter=Shape", "X=#Pad#", f"Y={y}",
-            f"Shape=Rectangle 0,0,{plot_w},#GraphH#,4 | Fill Color 0,0,0,75 | StrokeWidth 0"
+            "[MeterGraphBg]", "Meter=Shape", f"X={col_x}", f"Y={y}",
+            f"Shape=Rectangle 0,0,{col_w},#GraphH#,4 | Fill Color 0,0,0,75 | StrokeWidth 0"
         ]
         if c.get('graph_grid', True):
             lines += [
-                f"Shape2=Line 0,(#GraphH#*0.25),{plot_w},(#GraphH#*0.25) | StrokeWidth 1 | Stroke Color 255,255,255,28",
-                f"Shape3=Line 0,(#GraphH#*0.50),{plot_w},(#GraphH#*0.50) | StrokeWidth 1 | Stroke Color 255,255,255,28",
-                f"Shape4=Line 0,(#GraphH#*0.75),{plot_w},(#GraphH#*0.75) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+                f"Shape2=Line 0,(#GraphH#*0.25),{col_w},(#GraphH#*0.25) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+                f"Shape3=Line 0,(#GraphH#*0.50),{col_w},(#GraphH#*0.50) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+                f"Shape4=Line 0,(#GraphH#*0.75),{col_w},(#GraphH#*0.75) | StrokeWidth 1 | Stroke Color 255,255,255,28",
             ]
         lines += ["[MeterGraph]", "Meter=Histogram", "MeasureName=MeasureUp"]
         if c.get('graph_mode', 'up_dl') == 'up_dl':
             lines += ["MeasureName2=MeasureDl", "SecondaryColor=#DlGraphCol#", "BothColor=#BothGraphCol#"]
-        lines += ["X=#Pad#", f"Y={y}", f"W={plot_w}", "H=#GraphH#", "AutoScale=0", "PrimaryColor=#UpGraphCol#", "AntiAlias=1"]
+        lines += [f"X={col_x}", f"Y={y}", f"W={col_w}", "H=#GraphH#", "AutoScale=0", "PrimaryColor=#UpGraphCol#", "AntiAlias=1"]
         y += gh + 10
 
     return lines, y
 
 
-def build_bars_24h_block(c, skin_w, pad, y, fs_small):
+def build_bars_24h_block(c, col_x, col_w, y, fs_small):
     if not c.get('show_24h_bars', True):
         return [], y
-    plot_w = skin_w - pad * 2
-    slot_w = max(6, plot_w // 24)
-    bar_w = max(4, slot_w - 2)
+    slot_w = max(4, col_w // 24)
+    bar_w = max(3, slot_w - 2)
     h24 = int(c.get('graph_24h_height', 40))
     sc_lbl = ' (log)' if c.get('scale_24h') == 'log10' else ''
 
     lines = wp_child("MeasureHMax", "h_max_gb", "0.0") + [
         "[Meter24hLabel]", "Meter=String", "MeterStyle=StyleText",
-        "MeasureName=MeasureHMax", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+        "MeasureName=MeasureHMax", f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
         f"Text=Отдача за 24ч (пик %1 GiB/ч{sc_lbl})", "FontColor=#MutCol#", f"FontSize={fs_small}"
     ]
     y += fs_small + 6
     for i in range(24):
         lines += wp_child(f"MeasureH{i}", f"h{i}", "0.0", max_val=100.0) + [
             f"[MeterH{i}]", "Meter=Bar", f"MeasureName=MeasureH{i}",
-            f"X={pad + i * slot_w}", f"Y={y}",
+            f"X={col_x + i * slot_w}", f"Y={y}",
             f"W={bar_w}", f"H={h24}", "BarOrientation=Vertical", "BarColor=#Bar24hCol#", "SolidColor=255,255,255,22"
         ]
     y += h24 + 10
     return lines, y
 
 
-def build_gauges_block(c, skin_w, pad, y, fs_small, fs_title, cap_mbps):
-    plot_w = skin_w - pad * 2
+def build_gauges_block(c, col_x, col_w, y, fs_small, fs_title, cap_mbps):
     bar_h = max(3, min(14, int(c.get('bar_thickness', 5) or 5)))
     lines = []
 
     if c.get('show_channel_bar', True):
         lines += wp_child("MeasureChanPct", "channel_pct", "0.0", max_val=100.0) + [
             "[MeterChanLabel]", "Meter=String", "MeterStyle=StyleText",
-            "MeasureName=MeasureChanPct", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+            "MeasureName=MeasureChanPct", f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
             f"Text=Канал: %1% (потолок {int(cap_mbps)} Мбит/с)", "FontColor=#MutCol#", f"FontSize={fs_small}",
         ]
         y += fs_small + 4
         lines += [
-            "[MeterChanBar]", "Meter=Bar", "MeasureName=MeasureChanPct", "X=#Pad#", f"Y={y}", f"W={plot_w}", f"H={bar_h}",
+            "[MeterChanBar]", "Meter=Bar", "MeasureName=MeasureChanPct", f"X={col_x}", f"Y={y}", f"W={col_w}", f"H={bar_h}",
             "BarOrientation=Horizontal", "BarColor=#ChanBarCol#", "SolidColor=255,255,255,30",
         ]
         y += bar_h + 8
@@ -122,30 +124,29 @@ def build_gauges_block(c, skin_w, pad, y, fs_small, fs_title, cap_mbps):
             + [
                 "[MeterDisk]", "Meter=String", "MeterStyle=StyleText",
                 "MeasureName=MeasureDiskPath", "MeasureName2=MeasureDiskFree", "MeasureName3=MeasureDiskUsed",
-                "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+                f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
                 "Text=Диск %1 своб. %2 GiB (%3% занято)", "FontColor=#DiskBarCol#", f"FontSize={fs_small}",
             ]
         )
         y += fs_small + 4
         lines += [
-            "[MeterDiskBar]", "Meter=Bar", "MeasureName=MeasureDiskUsed", "X=#Pad#", f"Y={y}", f"W={plot_w}", f"H={bar_h}",
+            "[MeterDiskBar]", "Meter=Bar", "MeasureName=MeasureDiskUsed", f"X={col_x}", f"Y={y}", f"W={col_w}", f"H={bar_h}",
             "BarOrientation=Horizontal", "BarColor=#DiskBarCol#", "SolidColor=255,255,255,25",
         ]
         y += bar_h + 8
     return lines, y
 
 
-def build_tuner_block(c, skin_w, pad, y, fs_small):
+def build_tuner_block(c, col_x, col_w, y, fs_small):
     if not c.get('show_tuner', True):
         return [], y
-    plot_w = skin_w - pad * 2
     lines = (
         wp_child("MeasureTunerName", "tuner_mode_name", "Выключен")
         + wp_child("MeasureTunerSlots", "tuner_slots", "0")
         + [
             "[MeterTuner]", "Meter=String", "MeterStyle=StyleText",
             "MeasureName=MeasureTunerName", "MeasureName2=MeasureTunerSlots",
-            "X=#Pad#", f"Y={y}", f"W={plot_w}", "ClipString=1",
+            f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
             "Text=Тюнер: %1 (%2 слотов)", "FontColor=#MutCol#", f"FontSize={fs_small}",
         ]
     )
@@ -153,10 +154,9 @@ def build_tuner_block(c, skin_w, pad, y, fs_small):
     return lines, y
 
 
-def build_topn_block(c, skin_w, pad, y, fs_small):
+def build_topn_block(c, col_x, col_w, y, fs_small):
     if not c.get('show_top5', True):
         return [], y
-    plot_w = skin_w - pad * 2
     n = max(3, min(10, int(c.get('top_n', 5) or 5)))
     bar_h = max(2, min(10, int(c.get('top_bar_thickness', 3) or 3)))
 
@@ -166,7 +166,7 @@ def build_topn_block(c, skin_w, pad, y, fs_small):
 
     lines = wp_child("MeasureTopTotal", "top_total_gb", "0.0") + [
         "[MeterTopTitle]", "Meter=String", "MeterStyle=StyleText",
-        "MeasureName=MeasureTopTotal", "X=#Pad#", f"Y={y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+        "MeasureName=MeasureTopTotal", f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
         f"Text=Топ-{n} ({grp_lbl}, {per_lbl} %1 GiB{sc_lbl})", "FontColor=#AccCol#", f"FontSize={fs_small}", "FontWeight=700"
     ]
     y += fs_small + 7
@@ -184,9 +184,9 @@ def build_topn_block(c, skin_w, pad, y, fs_small):
             + [
                 f"[MeterTop{i}Txt]", "Meter=String", "MeterStyle=StyleText",
                 f"MeasureName=MeasureTop{i}Name", f"MeasureName2=MeasureTop{i}Gb", f"MeasureName3=MeasureTop{i}Pct",
-                "X=#Pad#", f"Y={txt_y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+                f"X={col_x}", f"Y={txt_y}", f"W={col_w}", "ClipString=1",
                 f"Text={i}. %1 — %2 GiB (%3%)", f"FontSize={fs_small}", "FontColor=#TxtCol#",
-                f"[MeterTop{i}Bar]", "Meter=Bar", f"MeasureName=MeasureTop{i}Norm", "X=#Pad#", f"Y={bar_y}", f"W={plot_w}", f"H={bar_h}",
+                f"[MeterTop{i}Bar]", "Meter=Bar", f"MeasureName=MeasureTop{i}Norm", f"X={col_x}", f"Y={bar_y}", f"W={col_w}", f"H={bar_h}",
                 "BarOrientation=Horizontal", "BarColor=#TopBarCol#", "SolidColor=255,255,255,22",
             ]
         )
@@ -202,9 +202,9 @@ def build_topn_block(c, skin_w, pad, y, fs_small):
             + [
                 "[MeterOtherTxt]", "Meter=String", "MeterStyle=StyleText",
                 "MeasureName=MeasureOtherGb", "MeasureName2=MeasureOtherPct",
-                "X=#Pad#", f"Y={txt_y}", "W=(#SkinW#-#Pad#*2)", "ClipString=1",
+                f"X={col_x}", f"Y={txt_y}", f"W={col_w}", "ClipString=1",
                 "Text=Остальные — %1 GiB (%2%)", f"FontSize={fs_small}", "FontColor=#MutCol#",
-                "[MeterOtherBar]", "Meter=Bar", "MeasureName=MeasureOtherNorm", "X=#Pad#", f"Y={bar_y}", f"W={plot_w}", f"H={bar_h}",
+                "[MeterOtherBar]", "Meter=Bar", "MeasureName=MeasureOtherNorm", f"X={col_x}", f"Y={bar_y}", f"W={col_w}", f"H={bar_h}",
                 "BarOrientation=Horizontal", "BarColor=149,165,166,200", "SolidColor=255,255,255,20",
             ]
         )

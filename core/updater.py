@@ -36,18 +36,6 @@ def trigger_shutdown_and_exit(delay_sec=0.4):
     threading.Thread(target=_exit, daemon=True).start()
 
 
-def trigger_shutdown_and_exit(delay_sec=0.4):
-    def _exit():
-        time.sleep(max(0.1, float(delay_sec)))
-        if _SHUTDOWN_HOOK:
-            try:
-                _SHUTDOWN_HOOK()
-            except Exception:
-                pass
-        os._exit(0)
-    threading.Thread(target=_exit, daemon=True).start()
-
-
 def is_frozen_windows():
     return bool(getattr(sys, "frozen", False) and os.name == "nt")
 
@@ -209,17 +197,7 @@ def download_and_apply_update(actor="admin"):
         _spawn_updater_bat(os.getpid(), current_exe, new_exe)
         write_log("app", f"Запущено автообновление до v{info['latest_version']}")
         app_state_db.add_audit_event("system", "Автообновление", f"Переход на v{info['latest_version']}", actor=actor)
-
-        def delayed_exit():
-            time.sleep(0.6)
-            if _SHUTDOWN_HOOK:
-                try:
-                    _SHUTDOWN_HOOK()
-                except Exception:
-                    pass
-            os._exit(0)
-
-        threading.Thread(target=delayed_exit, daemon=True).start()
+        trigger_shutdown_and_exit(delay_sec=0.6)
         return True, f"Обновление v{info['latest_version']} проверено и скачано. Перезапуск tbr PRO..."
     except Exception as e:
         if os.path.exists(new_exe):

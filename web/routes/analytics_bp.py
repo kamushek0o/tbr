@@ -227,11 +227,12 @@ def api_logs_snapshot_ignore():
     if g.get('role') != 'admin':
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
     data = request.get_json(silent=True) or {}
-    snap_id = data.get('id')
-    if not snap_id:
-        return jsonify({'success': False, 'error': 'Не указан id снимка'}), 400
+    try:
+        snap_id = int(data.get('id'))
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректный id снимка'}), 400
     ignored = bool(data.get('ignored', True))
-    ok = summary_tracker.db.set_snapshot_ignored(int(snap_id), ignored=ignored)
+    ok = summary_tracker.db.set_snapshot_ignored(snap_id, ignored=ignored)
     if not ok:
         return jsonify({'success': False, 'error': 'Снимок не найден'}), 404
     invalidate_insights_cache()

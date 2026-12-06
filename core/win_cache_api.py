@@ -178,6 +178,10 @@ def purge_windows_cache(flush_modified=False):
     }
 
 
+def _ps_quote(s):
+    return "'" + str(s).replace("'", "''") + "'"
+
+
 def request_uac_elevation():
     """Запрашивает окно Windows UAC и перезапускает текущий tbr с правами Администратора."""
     if not IS_WINDOWS:
@@ -190,15 +194,16 @@ def request_uac_elevation():
     clean_args = [a for a in sys.argv[1:] if a != '--wait-restart'] + ['--wait-restart']
     if getattr(sys, 'frozen', False):
         exe = os.path.abspath(sys.executable)
-        params = subprocess.list2cmdline(clean_args)
+        arg_list = clean_args
+        params = subprocess.list2cmdline(arg_list)
         work_dir = os.path.dirname(exe)
     else:
         exe = os.path.abspath(sys.executable)
         script = os.path.abspath(sys.argv[0])
-        params = subprocess.list2cmdline([script] + clean_args)
+        arg_list = [script] + clean_args
+        params = subprocess.list2cmdline(arg_list)
         work_dir = os.path.dirname(script)
 
-    # Способ 1: Прямой WinAPI ShellExecuteW со строгой типизацией аргументов
     try:
         from ctypes import wintypes
         shell32 = ctypes.WinDLL('shell32', use_last_error=True)
@@ -223,13 +228,9 @@ def request_uac_elevation():
     except Exception as e:
         write_error_log("ShellExecuteW runas", e)
 
-    # Способ 2: Железобетонный фоллбэк через PowerShell Start-Process -Verb RunAs
     try:
-        if getattr(sys, 'frozen', False):
-            ps_cmd = f'Start-Process -FilePath "{exe}" -ArgumentList {subprocess.list2cmdline(clean_args)} -Verb RunAs'
-        else:
-            ps_args = subprocess.list2cmdline([script] + clean_args)
-            ps_cmd = f'Start-Process -FilePath "{exe}" -ArgumentList \'{ps_args}\' -Verb RunAs'
+        ps_args = ", ".join(_ps_quote(a) for a in arg_list)
+        ps_cmd = f"Start-Process -FilePath {_ps_quote(exe)} -ArgumentList @({ps_args}) -Verb RunAs"
 
         res = subprocess.run(
             ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', ps_cmd],

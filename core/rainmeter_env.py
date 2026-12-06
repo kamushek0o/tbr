@@ -13,14 +13,6 @@ RAINMETER_SITE = "https://www.rainmeter.net/"
 RAINMETER_RELEASES = "https://github.com/rainmeter/rainmeter/releases"
 RAINMETER_API_LATEST = "https://api.github.com/repos/rainmeter/rainmeter/releases/latest"
 
-_FONT_FILE_MAP = {
-    'Segoe UI': ('seguisb.ttf', 'segoeui.ttf'),
-    'Consolas': ('consola.ttf', 'consolab.ttf'),
-    'Arial': ('arial.ttf',),
-    'Verdana': ('verdana.ttf',),
-    'Tahoma': ('tahoma.ttf',),
-}
-
 
 def find_rainmeter_exe():
     if os.name != 'nt':
@@ -96,37 +88,6 @@ def get_rainmeter_skins_dir():
         if os.path.isdir(c):
             return os.path.normpath(c)
     return os.path.normpath(candidates[0])
-
-
-def collect_font_bytes(font_name):
-    if os.name != 'nt':
-        return None, None
-    fonts_dir = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts')
-    for fname in _FONT_FILE_MAP.get(font_name, ()):
-        fp = os.path.join(fonts_dir, fname)
-        if os.path.isfile(fp):
-            try:
-                with open(fp, 'rb') as f:
-                    return fname, f.read()
-            except Exception:
-                pass
-    return None, None
-
-
-def ensure_skin_fonts(skin_dir, font_name='Segoe UI'):
-    if not skin_dir:
-        return False, 'Папка скина не определена'
-    fonts_dir = os.path.join(skin_dir, '@Resources', 'Fonts')
-    os.makedirs(fonts_dir, exist_ok=True)
-    fname, raw = collect_font_bytes(font_name)
-    if not fname or not raw:
-        return True, 'Используется системный шрифт'
-    dst = os.path.join(fonts_dir, fname)
-    tmp = dst + '.tmp'
-    with open(tmp, 'wb') as f:
-        f.write(raw)
-    os.replace(tmp, dst)
-    return True, f'Шрифт {fname} скопирован в @Resources\\Fonts'
 
 
 def check_rainmeter_env():

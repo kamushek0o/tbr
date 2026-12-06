@@ -58,10 +58,13 @@ def api_quota():
         if g.get('role') != 'admin':
             return jsonify({'error': 'Только для Admin'}), 403
         d = request.get_json(silent=True) or {}
-        if 'quota_tib' in d:
-            cfg.set('Monthly_Quota_TiB', str(max(0.0, float(d['quota_tib'] or 0))))
-        if 'reserve_gib' in d:
-            cfg.set('Disk_Reserve_GiB', str(max(0, int(d['reserve_gib'] or 0))))
+        try:
+            if 'quota_tib' in d:
+                cfg.set('Monthly_Quota_TiB', str(max(0.0, float(d['quota_tib'] or 0))))
+            if 'reserve_gib' in d:
+                cfg.set('Disk_Reserve_GiB', str(max(0, int(d['reserve_gib'] or 0))))
+        except (ValueError, TypeError):
+            return jsonify({'error': 'Некорректные числовые значения'}), 400
         cfg.save()
     return jsonify(get_monthly_quota_status(summary_tracker.db))
 

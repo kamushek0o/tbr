@@ -61,10 +61,11 @@ def api_ignore_peak_record():
     if g.get('role') != 'admin':
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
     data = request.get_json(silent=True) or {}
-    snap_id = data.get('snapshot_id')
-    if not snap_id:
-        return jsonify({'success': False, 'error': 'Нет ID снимка для удаления'}), 400
-    ok = summary_tracker.db.set_snapshot_ignored(int(snap_id), ignored=True)
+    try:
+        snap_id = int(data.get('snapshot_id'))
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректный ID снимка'}), 400
+    ok = summary_tracker.db.set_snapshot_ignored(snap_id, ignored=True)
     if not ok:
         return jsonify({'success': False, 'error': 'Снимок не найден'}), 404
     app_state_db.add_audit_event('system', 'Удалена аномалия пика', f'snapshot_id={snap_id}', actor='admin')
