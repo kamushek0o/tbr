@@ -82,10 +82,10 @@ def test_turbo_recheck_logic():
     st = turbo_recheck_ctrl.get_state()
     assert isinstance(st, dict) and 'is_active' in st and 'cooldown_sec' in st
     assert 'checkingup' in CHECKING_STATES and 'uploading' in ACTIVE_STATES
-    turbo_recheck_ctrl.save_settings(enabled=1, scope_mode='SAME_DISK', cooldown_sec=15)
+    turbo_recheck_ctrl.save_settings(enabled=1, scope_mode='SAME_DISK', cooldown_sec=15, pause_checked_on_finish=1)
     st2 = turbo_recheck_ctrl.get_state()
-    assert st2['enabled'] == 1 and st2['scope_mode'] == 'SAME_DISK' and st2['cooldown_sec'] == 15
-    turbo_recheck_ctrl.save_settings(enabled=0, scope_mode='ALL', cooldown_sec=10)
+    assert st2['enabled'] == 1 and st2['scope_mode'] == 'SAME_DISK' and st2['cooldown_sec'] == 15 and st2['pause_checked_on_finish'] == 1
+    turbo_recheck_ctrl.save_settings(enabled=0, scope_mode='ALL', cooldown_sec=10, pause_checked_on_finish=1)
 
 
 def main():

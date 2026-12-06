@@ -52,13 +52,13 @@
                         <button id="btn-turbo-emergency-restore" class="btn btn-danger btn-xs hidden" onclick="emergencyRestoreTurboRecheck()">♻️ Вернуть раздачи из слепка</button>
                     </div>
                 </div>
-                <div class="row-wrap" style="gap:14px; align-items:flex-end;">
+                <div class="row-wrap mb-6" style="gap:14px; align-items:flex-end;">
                     <label class="row-gap pointer lbl-xs">
                         <input type="checkbox" id="turbo-recheck-en" onchange="saveTurboRecheckSettings()"> <b>Включить Турбо-Речек</b>
                     </label>
                     <div class="row-gap">
                         <span class="lbl-xs muted-text">Область глушения:</span>
-                        <select id="turbo-recheck-scope" class="form-control" style="width:160px; font-size:11px;">
+                        <select id="turbo-recheck-scope" class="form-control" style="width:160px; font-size:11px;" onchange="saveTurboRecheckSettings()">
                             <option value="ALL">Все диски (Весь клиент)</option>
                             <option value="SAME_DISK">Только на том же диске (HDD)</option>
                         </select>
@@ -68,7 +68,13 @@
                         <input type="number" id="turbo-recheck-cooldown" class="form-control" style="width:70px; font-size:11px;" min="3" max="300" value="10">
                     </div>
                 </div>
-                <div class="lbl-micro muted-text mt-10">Автоматически глушит активные раздачи на время хеширования, позволяя диску читать данные линейно на полной скорости шины.</div>
+                <div class="row-wrap mb-4">
+                    <label class="row-gap pointer lbl-xs" style="color:var(--warning);">
+                        <input type="checkbox" id="turbo-pause-checked-en" checked onchange="saveTurboRecheckSettings()">
+                        <span><b>Ставить проверенную раздачу на паузу после завершения</b> (чтобы qB сам не переводил её в активный сид/закачку)</span>
+                    </label>
+                </div>
+                <div class="lbl-micro muted-text">Автоматически глушит активные раздачи на время хеширования, позволяя диску читать данные линейно на полной скорости шины.</div>
             </div>
 
             <div class="grid-3 mb-10">

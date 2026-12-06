@@ -15,6 +15,7 @@ ACTIVE_STATES = {'uploading', 'downloading', 'stalledup', 'stalleddl', 'forcedup
 class TurboRecheckController:
     def __init__(self):
         self._lock = threading.Lock()
+        self._observed_checking_hashes = set()
         self._init_table()
         threading.Thread(target=self._delayed_crash_recovery, daemon=True).start()
 
@@ -29,13 +30,20 @@ class TurboRecheckController:
                             is_active INTEGER NOT NULL DEFAULT 0,
                             scope_mode TEXT NOT NULL DEFAULT 'ALL',
                             cooldown_sec INTEGER NOT NULL DEFAULT 10,
+                            pause_checked_on_finish INTEGER NOT NULL DEFAULT 1,
                             paused_hashes_json TEXT NOT NULL DEFAULT '[]',
+                            checked_hashes_json TEXT NOT NULL DEFAULT '[]',
                             target_drive TEXT NOT NULL DEFAULT '',
                             started_at REAL NOT NULL DEFAULT 0,
                             last_check_seen_at REAL NOT NULL DEFAULT 0
                         );
                     """)
                     conn.execute("INSERT OR IGNORE INTO turbo_recheck_state (id) VALUES (1)")
+                    cols = {r['name'] for r in conn.execute("PRAGMA table_info(turbo_recheck_state)").fetchall()}
+                    if 'pause_checked_on_finish' not in cols:
+                        conn.execute("ALTER TABLE turbo_recheck_state ADD COLUMN pause_checked_on_finish INTEGER NOT NULL DEFAULT 1")
+                    if 'checked_hashes_json' not in cols:
+                        conn.execute("ALTER TABLE turbo_recheck_state ADD COLUMN checked_hashes_json TEXT NOT NULL DEFAULT '[]'")
             except Exception as e:
                 write_error_log("turbo_recheck init", e)
 
@@ -47,28 +55,33 @@ class TurboRecheckController:
                     if row:
                         d = dict(row)
                         d['paused_hashes'] = json.loads(d.get('paused_hashes_json') or '[]')
+                        d['checked_hashes'] = json.loads(d.get('checked_hashes_json') or '[]')
                         return d
             except Exception:
                 pass
         return {
             'id': 1, 'enabled': 0, 'is_active': 0, 'scope_mode': 'ALL',
-            'cooldown_sec': 10, 'paused_hashes': [], 'target_drive': '',
+            'cooldown_sec': 10, 'pause_checked_on_finish': 1,
+            'paused_hashes': [], 'checked_hashes': [], 'target_drive': '',
             'started_at': 0, 'last_check_seen_at': 0
         }
 
-    def save_settings(self, enabled=None, scope_mode=None, cooldown_sec=None):
+    def save_settings(self, enabled=None, scope_mode=None, cooldown_sec=None, pause_checked_on_finish=None):
         st = self.get_state()
         en = int(enabled) if enabled is not None else st['enabled']
         mode = 'SAME_DISK' if str(scope_mode).upper() == 'SAME_DISK' else 'ALL'
         cd = max(3, min(300, int(cooldown_sec if cooldown_sec is not None else st['cooldown_sec'])))
+        p_chk = int(pause_checked_on_finish) if pause_checked_on_finish is not None else st.get('pause_checked_on_finish', 1)
 
         with app_state_db._lock:
             with app_state_db._get_conn() as conn:
                 conn.execute(
-                    "UPDATE turbo_recheck_state SET enabled = ?, scope_mode = ?, cooldown_sec = ? WHERE id = 1",
-                    (en, mode, cd)
+                    """UPDATE turbo_recheck_state
+                       SET enabled = ?, scope_mode = ?, cooldown_sec = ?, pause_checked_on_finish = ?
+                       WHERE id = 1""",
+                    (en, mode, cd, p_chk)
                 )
-        app_state_db.add_audit_event('automation', 'Настройки Турбо-Речека', f"enabled={bool(en)}, scope={mode}, cd={cd}s", actor='admin')
+        app_state_db.add_audit_event('automation', 'Настройки Турбо-Речека', f"enabled={bool(en)}, scope={mode}, cd={cd}s, pause_checked={bool(p_chk)}", actor='admin')
         return self.get_state()
 
     def _delayed_crash_recovery(self):
@@ -89,7 +102,7 @@ class TurboRecheckController:
             with app_state_db._lock:
                 with app_state_db._get_conn() as conn:
                     conn.execute(
-                        "UPDATE turbo_recheck_state SET is_active = 0, paused_hashes_json = '[]', target_drive = '' WHERE id = 1"
+                        "UPDATE turbo_recheck_state SET is_active = 0, paused_hashes_json = '[]', checked_hashes_json = '[]', target_drive = '' WHERE id = 1"
                     )
             write_log('automation', f"Турбо-речек: Crash Recovery восстановил {len(hashes)} раздач после перезапуска сервера")
             app_state_db.add_audit_event('automation', 'Турбо-речек (Crash Recovery)', f"Возобновлено раздач: {len(hashes)}")
@@ -105,9 +118,9 @@ class TurboRecheckController:
             with app_state_db._lock:
                 with app_state_db._get_conn() as conn:
                     conn.execute(
-                        "UPDATE turbo_recheck_state SET is_active = 0, paused_hashes_json = '[]', target_drive = '' WHERE id = 1"
+                        "UPDATE turbo_recheck_state SET is_active = 0, paused_hashes_json = '[]', checked_hashes_json = '[]', target_drive = '' WHERE id = 1"
                     )
-
+            self._observed_checking_hashes.clear()
             msg = f"Принудительно возобновлено {len(hashes)} раздач из слепка"
             write_log('automation', f"Турбо-речек аварийный возврат: {msg}")
             app_state_db.add_audit_event('automation', 'Турбо-речек аварийный сброс', msg, actor=actor)
@@ -123,17 +136,24 @@ class TurboRecheckController:
         checking_torrents = {}
         for raw_h, info in (live or {}).items():
             if str(info.get('state', '')).lower() in CHECKING_STATES:
-                checking_torrents[raw_h.lower()] = info
+                checking_torrents[raw_h.lower()] = (raw_h, info)
 
         if checking_torrents:
             with self._lock:
+                for raw_h, _ in checking_torrents.values():
+                    self._observed_checking_hashes.add(raw_h)
+
+                ch_json = json.dumps(list(self._observed_checking_hashes))
                 with app_state_db._lock:
                     with app_state_db._get_conn() as conn:
-                        conn.execute("UPDATE turbo_recheck_state SET last_check_seen_at = ? WHERE id = 1", (now,))
+                        conn.execute(
+                            "UPDATE turbo_recheck_state SET last_check_seen_at = ?, checked_hashes_json = ? WHERE id = 1",
+                            (now, ch_json)
+                        )
 
                 if not st.get('is_active'):
                     checking_drives = set()
-                    for info in checking_torrents.values():
+                    for _, info in checking_torrents.values():
                         path = info.get('content_path') or info.get('save_path') or ''
                         checking_drives.add(_get_mount_key(path))
 
@@ -161,10 +181,10 @@ class TurboRecheckController:
                             with app_state_db._get_conn() as conn:
                                 conn.execute(
                                     """UPDATE turbo_recheck_state
-                                       SET is_active = 1, paused_hashes_json = ?, target_drive = ?,
-                                           started_at = ?, last_check_seen_at = ?
+                                       SET is_active = 1, paused_hashes_json = ?, checked_hashes_json = ?,
+                                           target_drive = ?, started_at = ?, last_check_seen_at = ?
                                        WHERE id = 1""",
-                                    (json.dumps(snapshot_hashes), target_drive_lbl, now, now)
+                                    (json.dumps(snapshot_hashes), ch_json, target_drive_lbl, now, now)
                                 )
                         send_qb_command(ip, port, 'stop', '|'.join(snapshot_hashes))
                         log_msg = f"Приостановлено {len(snapshot_hashes)} активных раздач для монопольной проверки ({target_drive_lbl})"
@@ -177,16 +197,25 @@ class TurboRecheckController:
                 last_seen = float(st.get('last_check_seen_at') or 0)
                 if (now - last_seen) >= cooldown:
                     with self._lock:
-                        hashes = st.get('paused_hashes') or []
-                        if hashes:
-                            send_qb_command(ip, port, 'start', '|'.join(hashes))
+                        all_checked = list(self._observed_checking_hashes | set(st.get('checked_hashes') or []))
+                        if st.get('pause_checked_on_finish', 1) and all_checked:
+                            send_qb_command(ip, port, 'stop', '|'.join(all_checked))
+
+                        checked_lower = {h.lower() for h in all_checked}
+                        snapshot_hashes = [h for h in (st.get('paused_hashes') or []) if h.lower() not in checked_lower]
+                        if snapshot_hashes:
+                            send_qb_command(ip, port, 'start', '|'.join(snapshot_hashes))
 
                         with app_state_db._lock:
                             with app_state_db._get_conn() as conn:
                                 conn.execute(
-                                    "UPDATE turbo_recheck_state SET is_active = 0, paused_hashes_json = '[]', target_drive = '' WHERE id = 1"
+                                    """UPDATE turbo_recheck_state
+                                       SET is_active = 0, paused_hashes_json = '[]', checked_hashes_json = '[]', target_drive = ''
+                                       WHERE id = 1"""
                                 )
-                        log_msg = f"Проверка завершена. Возобновлено {len(hashes)} раздач из слепка"
+                        self._observed_checking_hashes.clear()
+                        chk_lbl = f", проверено и поставлено на паузу: {len(all_checked)}" if st.get('pause_checked_on_finish', 1) else ""
+                        log_msg = f"Проверка завершена. Возобновлено раздач: {len(snapshot_hashes)}{chk_lbl}"
                         write_log('automation', f"Турбо-речек: {log_msg}")
                         app_state_db.add_audit_event('automation', 'Турбо-речек завершён', log_msg)
                         push_activity('turbo_recheck', log_msg)

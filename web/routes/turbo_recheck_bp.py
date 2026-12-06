@@ -17,7 +17,9 @@ def api_turbo_recheck_status():
         'is_active': bool(st.get('is_active')),
         'scope_mode': st.get('scope_mode', 'ALL'),
         'cooldown_sec': st.get('cooldown_sec', 10),
+        'pause_checked_on_finish': bool(st.get('pause_checked_on_finish', 1)),
         'paused_count': len(st.get('paused_hashes') or []),
+        'checked_count': len(st.get('checked_hashes') or []),
         'target_drive': st.get('target_drive', ''),
         'started_at': st.get('started_at', 0)
     })
@@ -31,7 +33,8 @@ def api_turbo_recheck_settings():
     st = turbo_recheck_ctrl.save_settings(
         enabled=d.get('enabled'),
         scope_mode=d.get('scope_mode'),
-        cooldown_sec=d.get('cooldown_sec')
+        cooldown_sec=d.get('cooldown_sec'),
+        pause_checked_on_finish=d.get('pause_checked_on_finish')
     )
     return jsonify({'success': True, 'state': st})
 

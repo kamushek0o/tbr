@@ -16,6 +16,8 @@ async function loadTurboRecheckStatus() {
             if (sc) sc.value = d.scope_mode || 'ALL';
             const cd = document.getElementById('turbo-recheck-cooldown');
             if (cd) cd.value = d.cooldown_sec ?? 10;
+            const pChk = document.getElementById('turbo-pause-checked-en');
+            if (pChk) pChk.checked = Boolean(d.pause_checked_on_finish);
         }
 
         if (d.is_active) {
@@ -42,7 +44,8 @@ async function saveTurboRecheckSettings() {
         const payload = {
             enabled: document.getElementById('turbo-recheck-en')?.checked || false,
             scope_mode: document.getElementById('turbo-recheck-scope')?.value || 'ALL',
-            cooldown_sec: parseInt(document.getElementById('turbo-recheck-cooldown')?.value) || 10
+            cooldown_sec: parseInt(document.getElementById('turbo-recheck-cooldown')?.value) || 10,
+            pause_checked_on_finish: document.getElementById('turbo-pause-checked-en')?.checked || false
         };
         const res = await api('/api/turbo_recheck/settings', 'POST', payload);
         const d = await res.json();
