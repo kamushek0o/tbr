@@ -8,8 +8,7 @@ from core.disk_monitor import _get_mount_key
 from core.qb_api import detect_qbittorrent_port, check_qb_api_alive, get_live_torrent_info, send_qb_command
 from core.lineage_notes_events import push_activity
 
-CHECKING_STATES = {'checkingup', 'checkingdl', 'checkingresumedata'}
-ACTIVE_STATES = {'uploading', 'downloading', 'stalledup', 'stalleddl', 'forcedup', 'forceddl', 'queuedup', 'queueddl'}
+INACTIVE_STATES = {'pausedup', 'pauseddl', 'stoppedup', 'stoppeddl', 'error', 'missingfiles'}
 
 
 class TurboRecheckController:
@@ -95,10 +94,11 @@ class TurboRecheckController:
             return
 
         live = get_live_torrent_info(ip, port)
-        is_checking_now = any(str(v.get('state', '')).lower() in CHECKING_STATES for v in live.values())
+        is_checking_now = any('check' in str(v.get('state', '')).lower() for v in live.values())
         if not is_checking_now:
             hashes = st['paused_hashes']
-            send_qb_command(ip, port, 'start', '|'.join(hashes))
+            if hashes:
+                send_qb_command(ip, port, 'start', '|'.join(hashes))
             with app_state_db._lock:
                 with app_state_db._get_conn() as conn:
                     conn.execute(
@@ -135,7 +135,8 @@ class TurboRecheckController:
         now = time.time()
         checking_torrents = {}
         for raw_h, info in (live or {}).items():
-            if str(info.get('state', '')).lower() in CHECKING_STATES:
+            st_name = str(info.get('state', '')).lower()
+            if 'check' in st_name:
                 checking_torrents[raw_h.lower()] = (raw_h, info)
 
         if checking_torrents:
@@ -169,28 +170,29 @@ class TurboRecheckController:
                         if hl in checking_hashes:
                             continue
                         cur_state = str(info.get('state', '')).lower()
-                        if cur_state in ACTIVE_STATES:
+                        if cur_state not in INACTIVE_STATES and 'check' not in cur_state:
                             if scope_mode == 'SAME_DISK':
                                 p = info.get('content_path') or info.get('save_path') or ''
                                 if _get_mount_key(p) not in checking_drives:
                                     continue
                             snapshot_hashes.append(raw_h)
 
+                    with app_state_db._lock:
+                        with app_state_db._get_conn() as conn:
+                            conn.execute(
+                                """UPDATE turbo_recheck_state
+                                   SET is_active = 1, paused_hashes_json = ?, checked_hashes_json = ?,
+                                       target_drive = ?, started_at = ?, last_check_seen_at = ?
+                                   WHERE id = 1""",
+                                (json.dumps(snapshot_hashes), ch_json, target_drive_lbl, now, now)
+                            )
+
                     if snapshot_hashes:
-                        with app_state_db._lock:
-                            with app_state_db._get_conn() as conn:
-                                conn.execute(
-                                    """UPDATE turbo_recheck_state
-                                       SET is_active = 1, paused_hashes_json = ?, checked_hashes_json = ?,
-                                           target_drive = ?, started_at = ?, last_check_seen_at = ?
-                                       WHERE id = 1""",
-                                    (json.dumps(snapshot_hashes), ch_json, target_drive_lbl, now, now)
-                                )
                         send_qb_command(ip, port, 'stop', '|'.join(snapshot_hashes))
-                        log_msg = f"Приостановлено {len(snapshot_hashes)} активных раздач для монопольной проверки ({target_drive_lbl})"
-                        write_log('automation', f"Турбо-речек: {log_msg}")
-                        app_state_db.add_audit_event('automation', 'Турбо-речек активирован', log_msg)
-                        push_activity('turbo_recheck', log_msg)
+                    log_msg = f"Турбо-речек активирован: приостановлено {len(snapshot_hashes)} активных раздач ({target_drive_lbl})"
+                    write_log('automation', log_msg)
+                    app_state_db.add_audit_event('automation', 'Турбо-речек активирован', log_msg)
+                    push_activity('turbo_recheck', log_msg)
         else:
             if st.get('is_active'):
                 cooldown = max(3, int(st.get('cooldown_sec', 10)))

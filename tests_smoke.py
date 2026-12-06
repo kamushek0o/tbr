@@ -78,14 +78,21 @@ def test_flask_endpoints():
 
 def main():
 def test_turbo_recheck_logic():
-    from core.turbo_recheck import turbo_recheck_ctrl, CHECKING_STATES, ACTIVE_STATES
-    st = turbo_recheck_ctrl.get_state()
-    assert isinstance(st, dict) and 'is_active' in st and 'cooldown_sec' in st
-    assert 'checkingup' in CHECKING_STATES and 'uploading' in ACTIVE_STATES
-    turbo_recheck_ctrl.save_settings(enabled=1, scope_mode='SAME_DISK', cooldown_sec=15, pause_checked_on_finish=1)
-    st2 = turbo_recheck_ctrl.get_state()
-    assert st2['enabled'] == 1 and st2['scope_mode'] == 'SAME_DISK' and st2['cooldown_sec'] == 15 and st2['pause_checked_on_finish'] == 1
-    turbo_recheck_ctrl.save_settings(enabled=0, scope_mode='ALL', cooldown_sec=10, pause_checked_on_finish=1)
+    from core.turbo_recheck import turbo_recheck_ctrl, INACTIVE_STATES
+    prev = turbo_recheck_ctrl.get_state()
+    try:
+        assert isinstance(prev, dict) and 'is_active' in prev and 'cooldown_sec' in prev
+        assert 'pausedup' in INACTIVE_STATES
+        turbo_recheck_ctrl.save_settings(enabled=1, scope_mode='SAME_DISK', cooldown_sec=15, pause_checked_on_finish=1)
+        st2 = turbo_recheck_ctrl.get_state()
+        assert st2['enabled'] == 1 and st2['scope_mode'] == 'SAME_DISK' and st2['cooldown_sec'] == 15 and st2['pause_checked_on_finish'] == 1
+    finally:
+        turbo_recheck_ctrl.save_settings(
+            enabled=prev.get('enabled', 1),
+            scope_mode=prev.get('scope_mode', 'ALL'),
+            cooldown_sec=prev.get('cooldown_sec', 10),
+            pause_checked_on_finish=prev.get('pause_checked_on_finish', 1)
+        )
 
 
 def main():
