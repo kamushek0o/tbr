@@ -4,9 +4,8 @@
 def wp_child(name, key, default_val='0.0', max_val=None):
     lines = [
         f"[{name}]", "Measure=Plugin", "Plugin=WebParser", "URL=[MeasureWeb]",
-        f"RegExp=(?m)^{key}=([^\\r\\n]*)", "StringIndex=1",
-        "RegExpSubstitute=1",
-        f'Substitute="^{key}=":"","^$":"{default_val}"',
+        f"RegExp=(?<=\\n{key}=)[^\\r\\n]*", "StringIndex=1",
+        f'Substitute="":"{default_val}"',
         "Group=DesktopData",
     ]
     if max_val is not None:

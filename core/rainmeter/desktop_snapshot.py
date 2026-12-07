@@ -148,4 +148,4 @@ def format_desktop_kv(snap=None):
             if not clean_v or clean_v.lower() in ('none', 'null'):
                 clean_v = '-'
         lines.append(f"{k}={clean_v}")
-    return "\n".join(lines) + "\n"
+    return "\n" + "\n".join(lines) + "\n"
