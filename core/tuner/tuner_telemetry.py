@@ -139,15 +139,26 @@ class TelemetryCollector:
 
         target_key = None
         label = 'Все'
+        pdh_instance = '_Total'
         if chosen_path == 'ALL':
             label = 'Все'
         elif chosen_path:
             clean_p = os.path.splitdrive(chosen_path)[0].upper() or chosen_path
             label = f"Авто: {clean_p}" if is_auto else clean_p
             if os.name == 'nt':
-                target_key = _get_windows_physical_drive(clean_p.rstrip(':\\/'))
+                drv = clean_p.rstrip(':\\/')
+                if len(drv) == 1 and ('A' <= drv <= 'Z'):
+                    pdh_instance = f"{drv}:"
+                target_key = _get_windows_physical_drive(drv)
             else:
                 target_key = _get_linux_block_device(chosen_path)
+
+        if os.name == 'nt':
+            from core.tuner.tuner_disk_win import win_disk_pdh
+            pdh_busy = win_disk_pdh.read_busy(pdh_instance)
+            if pdh_busy is not None:
+                self._prev_disk = counters
+                return pdh_busy, label
 
         max_busy = 0.0
         keys = [target_key] if (target_key and target_key in counters and target_key in self._prev_disk) else list(counters.keys())
