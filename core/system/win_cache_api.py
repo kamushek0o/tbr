@@ -17,6 +17,7 @@ _SE_PRIVILEGE_ENABLED = 0x00000002
 _PRIV_CHECKED = False
 _HAS_PRIVILEGE = False
 _IS_ADMIN = False
+_PRIV_ERROR = ""
 
 
 if IS_WINDOWS:
@@ -61,43 +62,80 @@ def _get_page_size():
         return 4096
 
 
+def _bind_ntdll(ntdll):
+    ntdll.NtQuerySystemInformation.argtypes = [wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    ntdll.NtQuerySystemInformation.restype = ctypes.c_long
+    ntdll.NtSetSystemInformation.argtypes = [wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG]
+    ntdll.NtSetSystemInformation.restype = ctypes.c_long
+    return ntdll
+
+
 def check_admin_and_privilege(force=False):
-    global _PRIV_CHECKED, _HAS_PRIVILEGE, _IS_ADMIN
+    global _PRIV_CHECKED, _HAS_PRIVILEGE, _IS_ADMIN, _PRIV_ERROR
     if not IS_WINDOWS:
         return False, False
     if _PRIV_CHECKED and not force:
         return _IS_ADMIN, _HAS_PRIVILEGE
 
     try:
-        _IS_ADMIN = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        shell32 = ctypes.WinDLL('shell32', use_last_error=True)
+        shell32.IsUserAnAdmin.argtypes = []
+        shell32.IsUserAnAdmin.restype = wintypes.BOOL
+        _IS_ADMIN = bool(shell32.IsUserAnAdmin())
     except Exception:
         _IS_ADMIN = False
 
     priv_ok = False
+    priv_err = ""
     h_token = ctypes.c_void_p()
+    kernel32 = None
     try:
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.GetCurrentProcess.argtypes = []
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
         advapi32 = ctypes.WinDLL('advapi32', use_last_error=True)
-        if advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), _TOKEN_ADJUST_PRIVILEGES | _TOKEN_QUERY, ctypes.byref(h_token)):
+        advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+        advapi32.OpenProcessToken.restype = wintypes.BOOL
+        advapi32.LookupPrivilegeValueW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.POINTER(_LUID)]
+        advapi32.LookupPrivilegeValueW.restype = wintypes.BOOL
+        advapi32.AdjustTokenPrivileges.argtypes = [
+            wintypes.HANDLE, wintypes.BOOL, ctypes.POINTER(_TOKEN_PRIVILEGES),
+            wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p
+        ]
+        advapi32.AdjustTokenPrivileges.restype = wintypes.BOOL
+
+        if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), _TOKEN_ADJUST_PRIVILEGES | _TOKEN_QUERY, ctypes.byref(h_token)):
+            priv_err = f"OpenProcessToken err={ctypes.get_last_error()}"
+        else:
             luid = _LUID()
-            if advapi32.LookupPrivilegeValueW(None, "SeProfileSingleProcessPrivilege", ctypes.byref(luid)):
+            if not advapi32.LookupPrivilegeValueW(None, "SeProfileSingleProcessPrivilege", ctypes.byref(luid)):
+                priv_err = f"LookupPrivilegeValueW err={ctypes.get_last_error()}"
+            else:
                 tp = _TOKEN_PRIVILEGES()
                 tp.PrivilegeCount = 1
                 tp.Privileges[0].Luid = luid
                 tp.Privileges[0].Attributes = _SE_PRIVILEGE_ENABLED
                 ctypes.set_last_error(0)
                 res = advapi32.AdjustTokenPrivileges(h_token, False, ctypes.byref(tp), 0, None, None)
-                priv_ok = bool(res) and (ctypes.get_last_error() == 0)
-    except Exception:
+                last_err = ctypes.get_last_error()
+                priv_ok = bool(res) and (last_err == 0)
+                if not priv_ok:
+                    priv_err = f"AdjustTokenPrivileges res={bool(res)} err={last_err}"
+    except Exception as e:
         priv_ok = False
+        priv_err = str(e)
     finally:
-        if h_token.value:
+        if h_token.value and kernel32 is not None:
             try:
-                ctypes.windll.kernel32.CloseHandle(h_token)
+                kernel32.CloseHandle(h_token)
             except Exception:
                 pass
 
     _HAS_PRIVILEGE = priv_ok
+    _PRIV_ERROR = priv_err
     _PRIV_CHECKED = True
     return _IS_ADMIN, _HAS_PRIVILEGE
 
@@ -110,7 +148,7 @@ def get_memory_breakdown():
             'standby_mb': 0.0, 'modified_mb': 0.0, 'used_pct': 0.0, 'exact_lists': False
         }
 
-    is_adm, has_priv = check_admin_and_privilege()
+    is_adm, has_priv = check_admin_and_privilege(force=not _HAS_PRIVILEGE)
     total_mb, avail_mb, used_pct = 0.0, 0.0, 0.0
     try:
         import psutil
@@ -124,9 +162,9 @@ def get_memory_breakdown():
     free_mb, standby_mb, modified_mb, exact = avail_mb, 0.0, 0.0, False
     if has_priv:
         try:
-            ntdll = ctypes.WinDLL('ntdll', use_last_error=True)
+            ntdll = _bind_ntdll(ctypes.WinDLL('ntdll', use_last_error=True))
             info = _SYSTEM_MEMORY_LIST_INFORMATION()
-            ret_len = ctypes.c_ulong(0)
+            ret_len = wintypes.ULONG(0)
             status = ntdll.NtQuerySystemInformation(_SYS_MEMORY_LIST_INFO, ctypes.byref(info), ctypes.sizeof(info), ctypes.byref(ret_len))
             if status == 0:
                 page_mb = _get_page_size() / (1024.0 * 1024.0)
@@ -139,9 +177,10 @@ def get_memory_breakdown():
 
     free_pct = round((free_mb / total_mb) * 100.0, 1) if total_mb > 0 else 0.0
     return {
-        'is_windows': True, 'is_admin': is_adm, 'has_privilege': has_priv, 'exact_lists': exact,
-        'total_mb': round(total_mb, 1), 'free_mb': round(free_mb, 1), 'free_pct': free_pct,
-        'standby_mb': round(standby_mb, 1), 'modified_mb': round(modified_mb, 1), 'used_pct': round(used_pct, 1),
+        'is_windows': True, 'is_admin': is_adm, 'has_privilege': has_priv, 'priv_error': _PRIV_ERROR,
+        'exact_lists': exact, 'total_mb': round(total_mb, 1), 'free_mb': round(free_mb, 1),
+        'free_pct': free_pct, 'standby_mb': round(standby_mb, 1),
+        'modified_mb': round(modified_mb, 1), 'used_pct': round(used_pct, 1),
     }
 
 
@@ -155,7 +194,7 @@ def purge_windows_cache(flush_modified=False):
 
     before = get_memory_breakdown()
     try:
-        ntdll = ctypes.WinDLL('ntdll', use_last_error=True)
+        ntdll = _bind_ntdll(ctypes.WinDLL('ntdll', use_last_error=True))
         if flush_modified:
             cmd_mod = ctypes.c_int(_CMD_FLUSH_MODIFIED)
             st_mod = ntdll.NtSetSystemInformation(_SYS_MEMORY_LIST_INFO, ctypes.byref(cmd_mod), ctypes.sizeof(cmd_mod))

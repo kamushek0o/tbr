@@ -24,9 +24,21 @@ async function loadWinCacheStatus() {
         stub?.classList.add('hidden'); body?.classList.remove('hidden');
 
         const hasPriv = Boolean(mem.has_privilege);
-        document.getElementById('wc-admin-warn')?.classList.toggle('hidden', hasPriv);
+        const isAdm = Boolean(mem.is_admin);
+        const warnBox = document.getElementById('wc-admin-warn');
+        warnBox?.classList.toggle('hidden', hasPriv);
+        if (!hasPriv && isAdm && warnBox) {
+            const msgEl = warnBox.querySelector('span');
+            if (msgEl) msgEl.innerHTML = `⚠️ Процесс уже Администратор, но не выдана привилегия <code>SeProfileSingleProcessPrivilege</code> (${escapeHtml(mem.priv_error || 'err')}).`;
+            document.getElementById('wc-btn-elevate')?.classList.add('hidden');
+        } else {
+            document.getElementById('wc-btn-elevate')?.classList.remove('hidden');
+        }
         document.getElementById('wc-btn-clean-now').disabled = !hasPriv;
-        if (badge) { badge.className = hasPriv ? 'badge badge-up' : 'badge badge-stall'; badge.textContent = hasPriv ? '🟢 Права Администратора OK' : '⚠️ Нет прав Админа'; }
+        if (badge) {
+            badge.className = hasPriv ? 'badge badge-up' : 'badge badge-stall';
+            badge.textContent = hasPriv ? '🟢 Права Администратора OK' : (isAdm ? '⚠️ Админ без SeProfile' : '⚠️ Нет прав Админа');
+        }
 
         document.getElementById('wc-free-val').textContent = mem.exact_lists ? `${_fmtMbOrGb(mem.free_mb)} (${mem.free_pct}%)` : `~${_fmtMbOrGb(mem.free_mb)} (avail)`;
         document.getElementById('wc-standby-val').textContent = mem.exact_lists ? _fmtMbOrGb(mem.standby_mb) : 'нужны права Адм.';
@@ -70,12 +82,14 @@ async function elevateToAdmin() {
             return;
         }
         if (btn) btn.textContent = '🔄 Перезапуск tbr...';
-        const poll = setInterval(async () => {
-            try {
-                const r = await fetch('/api/version');
-                if (r.ok) { clearInterval(poll); window.location.reload(); }
-            } catch (_) {}
-        }, 1200);
+        setTimeout(() => {
+            const poll = setInterval(async () => {
+                try {
+                    const r = await fetch('/api/version');
+                    if (r.ok) { clearInterval(poll); window.location.reload(); }
+                } catch (_) {}
+            }, 1200);
+        }, 2200);
     } catch (e) {
         console.error('[WinCache] elevateToAdmin:', e);
         if (btn) { btn.disabled = false; btn.textContent = '🛡️ Перезапустить от Администратора'; }
