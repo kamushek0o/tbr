@@ -1,376 +1,236 @@
-Скриншот всё объяснил за секунду: в `input_file_2.txt` я вырезал мёртвый дубль `ensure_skin_fonts` из `core/rainmeter_env.py`, а **`web/routes/rainmeter_bp.py`** на строке 13 всё ещё импортировал его оттуда вместо `core.rainmeter_fonts`! Поэтому `.exe` упал при запуске.
-
-А идею с распилом `core/` поддерживаю на 100% — **85 файлов в одной плоской папке** уже превратились в свалку. Сделал атомарный скрипт **`refactor_core.py`**, который разложит весь `core/` по 8 тематическим подпакетам (`analytics/`, `auth/`, `autopilot/`, `ops/`, `qb/`, `rainmeter/`, `system/`, `tuner/`), сам поправит импорты во всём проекте (включая `v`, `tests_smoke.py` и глубину пути к `VERSION` в `version.py`) и снесёт 2 пустые заглушки (`automation_rules.py`, `digest_service.py`).
+Опа, классический прикол **Rainmeter `WebParser`**!  
+Когда у дочерней меры (`URL=[MeasureWeb]`) задан свой `RegExp=(?m)^key=([^\r\n]*)`, Rainmeter в `StringIndex=1` берёт группу 1 у родителя (`[MeasureWeb]`), а из собственного `RegExp` возвращает **группу 0 целиком** (`up_mbps=81.2` вместо `81.2`)!  
+Из-за этого:
+- Везде вылезли префиксы `key=` и поехали наезжать друг на друга строки;
+- Все графики и прогресс-бары (`MeterGraph`, `24ч`, `Канал`, `Диск`, `Топ-10`) стали **пустыми (0%)**, потому что строка `"channel_pct=83.6"` для Rainmeter не число, а текст!
 
 ### План
-1. Починить импорт `ensure_skin_fonts` в `web/routes/rainmeter_bp.py` (плюс защита `int(id)` в пресетах).
-2. Добавить скрипт `refactor_core.py` с режимами `--dry-run` и боевым переносом (через `git mv` / `shutil.move`, идемпотентный).
-3. Прогнать сначала фикс `rainmeter_bp.py`, затем `python refactor_core.py --dry-run` → `python refactor_core.py` → `python v && python tests_smoke.py` → пересобрать `.exe`.
+1. В `wp_child()` добавляем `RegExpSubstitute=1` и `Substitute="^{key}=":"","^$":"{default_val}"` — срезает `key=` ровно в начале строки до расчёта баров и графиков.
+2. В `build_header_block()` ограничиваем ширину `MeterTitle` (`W=...`, `ClipString=1`), чтобы заголовок никогда не налезал на статус `qB`.
+3. После наката в веб-морде жмёшь **«⚡ Установить в Rainmeter»** (скин перегенерируется и сразу подхватит цифры и графики).
+
+*(Если ты ещё не запускал `python refactor_core.py` — сначала прогони его, затем накатывай этот патч в `core/rainmeter/rainmeter_templates.py`.)*
 
 ---
 
-#### `web/routes/rainmeter_bp.py`
+#### `core/rainmeter/rainmeter_templates.py`
 ```python
-# web/routes/rainmeter_bp.py
-import os
-import urllib.parse
-from flask import Blueprint, request, jsonify, Response, g
-from utils.config import cfg
-from core.desktop_snapshot import (
-    get_desktop_snapshot, get_preview_snapshot,
-    invalidate_desktop_cache, format_desktop_kv
-)
-from core.profiles_db import profiles_db
-from core.rainmeter_fonts import list_available_fonts, ensure_skin_fonts
-from core.rainmeter_presets import list_rm_presets, save_rm_preset, delete_rm_preset, get_rm_preset
-from core.rainmeter_env import (
-    check_rainmeter_env, download_rainmeter_installer,
-    launch_rainmeter_installer
-)
-from core.rainmeter_gen import (
-    get_saved_rm_config, save_rm_config,
-    install_rainmeter_local, build_rmskin_bytes
-)
-from core.app_state_db import app_state_db
-
-rainmeter_bp = Blueprint('rainmeter_bp', __name__)
+# core/rainmeter/rainmeter_templates.py
 
 
-def _not_admin():
-    return g.get('role') != 'admin'
-
-
-def _get_safe_viewer_token():
-    profs = profiles_db.list_profiles()
-    viewer = next((p for p in profs if p.get('role') == 'viewer' and p.get('api_token')), None)
-    if viewer:
-        return viewer['api_token'], viewer.get('name', 'Viewer')
-    pid, _, api_tok, _ = profiles_db.create_profile('Rainmeter Viewer', 'viewer', login='rainmeter_viewer')
-    if pid and api_tok:
-        return api_tok, 'Rainmeter Viewer'
-    return '', ''
-
-
-def _resolve_server_url(cfg_obj, prefer_local=False):
-    u = str(cfg_obj.get('server_url') or '').strip().rstrip('/')
-    if not u.startswith(('http://', 'https://')):
-        if prefer_local:
-            port = cfg.getint('Web_Port', 5000)
-            return f"http://127.0.0.1:{port}"
-        u = request.host_url.rstrip('/')
-    return u.replace('://0.0.0.0', '://127.0.0.1').replace('://*', '://127.0.0.1')
-
-
-@rainmeter_bp.route('/api/widget/desktop')
-def api_widget_desktop():
-    top_period = request.args.get('top_period')
-    top_group = request.args.get('top_group_by')
-    scale_24h = request.args.get('scale_24h')
-    scale_top = request.args.get('scale_top')
-    if any(x is not None for x in (top_period, top_group, scale_24h, scale_top)):
-        snap = get_preview_snapshot(top_group, top_period, scale_24h, scale_top)
-    else:
-        snap = get_desktop_snapshot()
-    fmt = request.args.get('format', 'json').lower()
-    if fmt in ('ini', 'kv', 'txt', 'text'):
-        return Response(
-            format_desktop_kv(snap),
-            mimetype='text/plain; charset=utf-8',
-            headers={'Cache-Control': 'no-store'}
-        )
-    return jsonify(snap)
-
-
-@rainmeter_bp.route('/api/rainmeter/status')
-def api_rainmeter_status():
-    if _not_admin():
-        return jsonify({'error': 'Только для Admin'}), 403
-    _, viewer_name = _get_safe_viewer_token()
-    return jsonify({
-        'env': check_rainmeter_env(),
-        'config': get_saved_rm_config(),
-        'viewer_profile_name': viewer_name,
-        'fonts': list_available_fonts(),
-        'presets': list_rm_presets()
-    })
-
-
-@rainmeter_bp.route('/api/rainmeter/config', methods=['POST'])
-def api_rainmeter_config():
-    if _not_admin():
-        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
-    saved = save_rm_config(d)
-    invalidate_desktop_cache()
-    get_preview_snapshot(
-        saved.get('top_group_by'), saved.get('top_period'),
-        saved.get('scale_24h'), saved.get('scale_top')
-    )
-    env = check_rainmeter_env()
-    if env.get('local_supported') and env.get('skin_installed'):
-        token, _ = _get_safe_viewer_token()
-        install_rainmeter_local(saved, _resolve_server_url(saved, prefer_local=True), token)
-    return jsonify({'success': True, 'config': saved})
-
-
-@rainmeter_bp.route('/api/rainmeter/prepare', methods=['POST'])
-def api_rainmeter_prepare():
-    if _not_admin():
-        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    env = check_rainmeter_env()
-    if not env.get('local_supported'):
-        return jsonify({'success': False, 'env': env, 'error': env.get('message')})
-
-    rm_cfg = get_saved_rm_config()
-    actions, downloaded = [], None
-    if env.get('skins_dir'):
-        tbr_dir = os.path.join(env['skins_dir'], 'tbrPRO')
-        ok_f, msg_f = ensure_skin_fonts(tbr_dir, rm_cfg.get('font_name', 'Segoe UI'))
-        if ok_f:
-            actions.append(msg_f)
-
-    if not env.get('rainmeter_installed'):
-        dl = download_rainmeter_installer()
-        if dl.get('success'):
-            downloaded = dl
-            actions.append(f"Скачан установщик Rainmeter {dl.get('version')}: {dl.get('path')}")
-        else:
-            return jsonify({'success': False, 'env': env, 'error': dl.get('error'), 'actions': actions}), 400
-
-    return jsonify({'success': True, 'env': check_rainmeter_env(), 'actions': actions, 'downloaded': downloaded})
-
-
-@rainmeter_bp.route('/api/rainmeter/launch_installer', methods=['POST'])
-def api_rainmeter_launch_installer():
-    if _not_admin():
-        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    path = (request.get_json(silent=True) or {}).get('path', '')
-    ok, msg = launch_rainmeter_installer(path)
-    return jsonify({'success': ok, 'message': msg}), (200 if ok else 400)
-
-
-@rainmeter_bp.route('/api/rainmeter/install', methods=['POST'])
-def api_rainmeter_install():
-    if _not_admin():
-        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
-    rm_cfg = save_rm_config(d) if d else get_saved_rm_config()
-    invalidate_desktop_cache()
-    get_preview_snapshot(
-        rm_cfg.get('top_group_by'), rm_cfg.get('top_period'),
-        rm_cfg.get('scale_24h'), rm_cfg.get('scale_top')
-    )
-    token, _ = _get_safe_viewer_token()
-    ok, msg = install_rainmeter_local(rm_cfg, _resolve_server_url(rm_cfg, prefer_local=True), token)
-    if ok:
-        app_state_db.add_audit_event('system', 'Установка Rainmeter скина', msg, actor='admin')
-    return jsonify({'success': ok, 'message': msg, 'env': check_rainmeter_env()}), (200 if ok else 400)
-
-
-@rainmeter_bp.route('/api/rainmeter/download_rmskin')
-def api_rainmeter_download_rmskin():
-    if _not_admin():
-        return "Только для Admin", 403
-    rm_cfg = get_saved_rm_config()
-    token, _ = _get_safe_viewer_token()
-    raw_bytes, fname = build_rmskin_bytes(rm_cfg, _resolve_server_url(rm_cfg, prefer_local=False), token)
-    return Response(
-        raw_bytes,
-        mimetype='application/octet-stream',
-        headers={'Content-Disposition': f"attachment; filename*=UTF-8''{urllib.parse.quote(fname)}"}
-    )
-
-
-@rainmeter_bp.route('/api/rainmeter/presets', methods=['GET', 'POST'])
-def api_rainmeter_presets():
-    if _not_admin():
-        return jsonify({'error': 'Только для Admin'}), 403
-    if request.method == 'GET':
-        return jsonify({'presets': list_rm_presets()})
-    d = request.get_json(silent=True) or {}
-    pid = save_rm_preset(d.get('name', 'Пресет виджета'), d.get('config') or get_saved_rm_config())
-    return jsonify({'success': bool(pid), 'id': pid, 'presets': list_rm_presets()})
-
-
-@rainmeter_bp.route('/api/rainmeter/presets/load', methods=['POST'])
-def api_rainmeter_presets_load():
-    if _not_admin():
-        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    try:
-        pid = int((request.get_json(silent=True) or {}).get('id', 0))
-    except (ValueError, TypeError):
-        return jsonify({'success': False, 'error': 'Некорректный ID пресета'}), 400
-    p = get_rm_preset(pid)
-    if not p:
-        return jsonify({'success': False, 'error': 'Пресет не найден'}), 404
-    saved = save_rm_config(p['config'])
-    invalidate_desktop_cache()
-    get_preview_snapshot(
-        saved.get('top_group_by'), saved.get('top_period'),
-        saved.get('scale_24h'), saved.get('scale_top')
-    )
-    return jsonify({'success': True, 'config': saved})
-
-
-@rainmeter_bp.route('/api/rainmeter/presets/delete', methods=['POST'])
-def api_rainmeter_presets_delete():
-    if _not_admin():
-        return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    try:
-        pid = int((request.get_json(silent=True) or {}).get('id', 0))
-    except (ValueError, TypeError):
-        return jsonify({'success': False, 'error': 'Некорректный ID пресета'}), 400
-    ok = delete_rm_preset(pid)
-    return jsonify({'success': ok, 'presets': list_rm_presets()})
-```
-
-#### `refactor_core.py`
-```python
-#!/usr/bin/env python3
-"""
-Безопасный рефакторинг папки core/ по тематическим подпакетам:
-  core/analytics/, core/auth/, core/autopilot/, core/ops/,
-  core/qb/, core/rainmeter/, core/system/, core/tuner/
-Автоматически переносит файлы (через git mv или shutil.move),
-создаёт __init__.py, удаляет пустые заглушки и обновляет все импорты.
-
-Использование:
-    python refactor_core.py --dry-run   # предпросмотр без изменений
-    python refactor_core.py             # выполнить перенос
-"""
-import re
-import sys
-import shutil
-import subprocess
-from pathlib import Path
-
-MOVE_MAP = {
-    "tuner_presets": "tuner", "tuner_migrations": "tuner", "tuner_db": "tuner",
-    "tuner_math": "tuner", "tuner_telemetry": "tuner", "tuner_switcher": "tuner", "tuner_engine": "tuner",
-    "desktop_metrics": "rainmeter", "desktop_snapshot": "rainmeter",
-    "rainmeter_env": "rainmeter", "rainmeter_fonts": "rainmeter", "rainmeter_presets": "rainmeter",
-    "rainmeter_templates": "rainmeter", "rainmeter_gen": "rainmeter",
-    "version": "system", "updater": "system", "single_instance": "system",
-    "autostart": "system", "backup_manager": "system", "config_vault": "system",
-    "env_doctor": "system", "win_cache_api": "system", "win_cache_ctrl": "system",
-    "ui_defaults": "auth", "profiles_auth": "auth", "profiles_db": "auth",
-    "sessions": "auth", "private_vault": "auth",
-    "qb_process": "qb", "qb_actions": "qb", "qb_api": "qb",
-    "torrent_parser": "qb", "torrent_diff": "qb", "fastresume_merger": "qb",
-    "soft_trash": "qb", "disaster_recovery": "qb", "network_tools": "qb",
-    "automation_eval": "autopilot", "automation_db": "autopilot", "automation": "autopilot",
-    "notifiers": "autopilot", "system_alerts": "autopilot", "dnd_digest": "autopilot",
-    "smart_timers": "autopilot", "smart_tagging": "autopilot", "autopilot_extras": "autopilot",
-    "webhooks_bundler": "autopilot", "turbo_recheck": "autopilot",
-    "keep_awake": "autopilot", "reliability": "autopilot",
-    "history_migrations": "analytics", "history_queries": "analytics", "history_db": "analytics",
-    "scheduler": "analytics", "forecaster": "analytics", "summary_tracker": "analytics",
-    "records_service": "analytics", "analytics_insights": "analytics", "deep_analytics": "analytics",
-    "swarm_analytics": "analytics", "wrapped_service": "analytics", "widget_service": "analytics",
-    "health_score": "analytics", "achievements": "analytics",
-    "app_state_db": "ops", "disk_monitor": "ops", "orphan_scanner": "ops",
-    "hygiene_trackers": "ops", "hygiene_disk": "ops", "torrent_archiver": "ops",
-    "tracker_inspector": "ops", "tracker_replacer": "ops", "batch_relocate": "ops",
-    "path_remapper": "ops", "undo_presets": "ops", "preflight_inbox": "ops",
-    "saved_views": "ops", "torrent_targets": "ops", "lineage_notes_events": "ops",
-    "file_fts_index": "ops", "hdd_smart_queue": "ops", "rss_dedup": "ops", "mediainfo_lite": "ops",
-}
-
-DEAD_EMPTY_FILES = {"core/automation_rules.py", "core/digest_service.py"}
-
-NAMES_ALT = "|".join(sorted(MOVE_MAP.keys(), key=len, reverse=True))
-MOD_RE = re.compile(rf"\bcore\.({NAMES_ALT})\b")
-PATH_RE = re.compile(rf"\bcore/({NAMES_ALT})\.py\b")
-
-
-def _move_file(root: Path, src: Path, dst: Path, use_git: bool):
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if use_git:
-        res = subprocess.run(["git", "mv", str(src.relative_to(root)), str(dst.relative_to(root))], cwd=root, capture_output=True)
-        if res.returncode == 0:
-            return
-    shutil.move(str(src), str(dst))
-
-
-def _remove_file(root: Path, src: Path, use_git: bool):
-    if use_git:
-        res = subprocess.run(["git", "rm", "-f", str(src.relative_to(root))], cwd=root, capture_output=True)
-        if res.returncode == 0:
-            return
-    src.unlink(missing_ok=True)
-
-
-def run_refactor(dry_run: bool = False):
-    root = Path.cwd()
-    use_git = (root / ".git").is_dir() and shutil.which("git") is not None
-
-    moved = 0
-    for mod, pkg in sorted(MOVE_MAP.items()):
-        src = root / "core" / f"{mod}.py"
-        dst = root / "core" / pkg / f"{mod}.py"
-        if src.is_file():
-            print(f"{'[DRY] ' if dry_run else ''}MOVE: {src.relative_to(root)} -> {dst.relative_to(root)}")
-            if not dry_run:
-                _move_file(root, src, dst, use_git)
-            moved += 1
-        elif not dst.is_file():
-            print(f"⚠️ Не найден: {src.relative_to(root)}")
-
-    for pkg in sorted(set(MOVE_MAP.values())):
-        init_f = root / "core" / pkg / "__init__.py"
-        if not init_f.exists():
-            print(f"{'[DRY] ' if dry_run else ''}INIT: {init_f.relative_to(root)}")
-            if not dry_run:
-                init_f.parent.mkdir(parents=True, exist_ok=True)
-                init_f.write_text("", encoding="utf-8")
-
-    for dead_rel in sorted(DEAD_EMPTY_FILES):
-        dead_p = root / dead_rel
-        if dead_p.is_file() and dead_p.stat().st_size <= 8:
-            print(f"{'[DRY] ' if dry_run else ''}DEL : {dead_rel}")
-            if not dry_run:
-                _remove_file(root, dead_p, use_git)
-
-    targets = [
-        p for p in root.rglob("*.py")
-        if ".git" not in p.parts and "build" not in p.parts and "dist" not in p.parts
-        and "__pycache__" not in p.parts and p.name != "refactor_core.py"
+def wp_child(name, key, default_val='0.0', max_val=None):
+    lines = [
+        f"[{name}]", "Measure=Plugin", "Plugin=WebParser", "URL=[MeasureWeb]",
+        f"RegExp=(?m)^{key}=([^\\r\\n]*)", "StringIndex=1",
+        "RegExpSubstitute=1",
+        f'Substitute="^{key}=":"","^$":"{default_val}"',
+        "Group=DesktopData",
     ]
-    v_file = root / "v"
-    if v_file.is_file():
-        targets.append(v_file)
-
-    updated = 0
-    for fpath in targets:
-        orig = fpath.read_text(encoding="utf-8", errors="replace")
-        new_txt = MOD_RE.sub(lambda m: f"core.{MOVE_MAP[m.group(1)]}.{m.group(1)}", orig)
-        new_txt = PATH_RE.sub(lambda m: f"core/{MOVE_MAP[m.group(1)]}/{m.group(1)}.py", new_txt)
-
-        if fpath.name == "version.py" and ("system" in fpath.parts or not dry_run):
-            old_depth = "os.path.dirname(os.path.dirname(os.path.abspath(__file__)))"
-            new_depth = "os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))"
-            if old_depth in new_txt and new_depth not in new_txt:
-                new_txt = new_txt.replace(old_depth, new_depth)
-
-        if new_txt != orig:
-            print(f"{'[DRY] ' if dry_run else ''}UPD : {fpath.relative_to(root)}")
-            if not dry_run:
-                fpath.write_text(new_txt, encoding="utf-8")
-            updated += 1
-
-    print(f"\n📊 {'[DRY-RUN] ' if dry_run else ''}Перенесено: {moved} | Обновлено импортов/путей в файлах: {updated}")
+    if max_val is not None:
+        lines += ["MinValue=0", f"MaxValue={max_val}"]
+    return lines
 
 
-if __name__ == "__main__":
-    run_refactor(dry_run=("--dry-run" in sys.argv[1:]))
+def build_header_block(c, layout, col_x, col_w, y, fs_title, fs_small, app_version):
+    has_st = bool(c.get('show_qb_status', True) and layout != 'compact')
+    title_w = max(80, col_w - 95) if has_st else col_w
+    lines = [
+        "[MeterTitle]", "Meter=String", "MeterStyle=StyleText",
+        f"X={col_x}", f"Y={y}", f"W={title_w}", "ClipString=1",
+        f"Text=tbr PRO v{app_version}", "FontColor=#AccCol#", f"FontSize={fs_title}", "FontWeight=800",
+        'LeftMouseUpAction=["#ServerURL#"]',
+    ]
+    if has_st:
+        rx = col_x + col_w
+        lines += (
+            wp_child("MeasureQbStatus", "qb_status", "waiting")
+            + wp_child("MeasureAlertText", "alert_text", "Ожидание...")
+            + [
+                "[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText",
+                "MeasureName=MeasureQbStatus", "MeasureName2=MeasureAlertText",
+                f"X={rx}", f"Y={y}", "StringAlign=Right",
+                "Text=%1 (%2)", "FontColor=#MutCol#", f"FontSize={fs_small}",
+                "[MeterQbErr]", "Meter=String", "MeterStyle=StyleText",
+                f"X={rx}", f"Y={y}", "StringAlign=Right",
+                "Text=offline", "FontColor=#MutCol#", f"FontSize={fs_small}", "Hidden=1",
+            ]
+        )
+    y += fs_title + 10
+    return lines, y
+
+
+def build_speed_hist_block(c, col_x, col_w, y, fs_val, fs_small, cap_def, sp_key, unit_lbl, up_rgb, dl_rgb):
+    max_num = max(0.1, float(cap_def or 100.0))
+    gh = int(c.get('graph_height', 56))
+    rx = col_x + col_w
+
+    lines = (
+        wp_child("MeasureUp", f"up_{sp_key}", "0.0", max_val=max_num)
+        + wp_child("MeasureDl", f"dl_{sp_key}", "0.0", max_val=max_num)
+    )
+    if c.get('show_speed', True):
+        lines += [
+            "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureUp",
+            f"X={col_x}", f"Y={y}", f"Text=UP: %1 {unit_lbl}", f"FontColor={up_rgb},255", f"FontSize={fs_val}", "FontWeight=700",
+            "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureDl",
+            f"X={rx}", f"Y={y}", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={dl_rgb},255", f"FontSize={fs_val}",
+        ]
+        y += fs_val + 8
+
+    if c.get('show_graph', True):
+        lines += [
+            "[MeterGraphBg]", "Meter=Shape", f"X={col_x}", f"Y={y}",
+            f"Shape=Rectangle 0,0,{col_w},#GraphH#,4 | Fill Color 0,0,0,75 | StrokeWidth 0"
+        ]
+        if c.get('graph_grid', True):
+            lines += [
+                f"Shape2=Line 0,(#GraphH#*0.25),{col_w},(#GraphH#*0.25) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+                f"Shape3=Line 0,(#GraphH#*0.50),{col_w},(#GraphH#*0.50) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+                f"Shape4=Line 0,(#GraphH#*0.75),{col_w},(#GraphH#*0.75) | StrokeWidth 1 | Stroke Color 255,255,255,28",
+            ]
+        lines += ["[MeterGraph]", "Meter=Histogram", "MeasureName=MeasureUp"]
+        if c.get('graph_mode', 'up_dl') == 'up_dl':
+            lines += ["MeasureName2=MeasureDl", "SecondaryColor=#DlGraphCol#", "BothColor=#BothGraphCol#"]
+        lines += [f"X={col_x}", f"Y={y}", f"W={col_w}", "H=#GraphH#", "AutoScale=0", "PrimaryColor=#UpGraphCol#", "AntiAlias=1"]
+        y += gh + 10
+
+    return lines, y
+
+
+def build_bars_24h_block(c, col_x, col_w, y, fs_small):
+    if not c.get('show_24h_bars', True):
+        return [], y
+    slot_w = max(4, col_w // 24)
+    bar_w = max(3, slot_w - 2)
+    h24 = int(c.get('graph_24h_height', 40))
+    sc_lbl = ' (log)' if c.get('scale_24h') == 'log10' else ''
+
+    lines = wp_child("MeasureHMax", "h_max_gb", "0.0") + [
+        "[Meter24hLabel]", "Meter=String", "MeterStyle=StyleText",
+        "MeasureName=MeasureHMax", f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
+        f"Text=Отдача за 24ч (пик %1 GiB/ч{sc_lbl})", "FontColor=#MutCol#", f"FontSize={fs_small}"
+    ]
+    y += fs_small + 6
+    for i in range(24):
+        lines += wp_child(f"MeasureH{i}", f"h{i}", "0.0", max_val=100.0) + [
+            f"[MeterH{i}]", "Meter=Bar", f"MeasureName=MeasureH{i}",
+            f"X={col_x + i * slot_w}", f"Y={y}",
+            f"W={bar_w}", f"H={h24}", "BarOrientation=Vertical", "BarColor=#Bar24hCol#", "SolidColor=255,255,255,22"
+        ]
+    y += h24 + 10
+    return lines, y
+
+
+def build_gauges_block(c, col_x, col_w, y, fs_small, fs_title, cap_mbps):
+    bar_h = max(3, min(14, int(c.get('bar_thickness', 5) or 5)))
+    lines = []
+
+    if c.get('show_channel_bar', True):
+        lines += wp_child("MeasureChanPct", "channel_pct", "0.0", max_val=100.0) + [
+            "[MeterChanLabel]", "Meter=String", "MeterStyle=StyleText",
+            "MeasureName=MeasureChanPct", f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
+            f"Text=Канал: %1% (потолок {int(cap_mbps)} Мбит/с)", "FontColor=#MutCol#", f"FontSize={fs_small}",
+        ]
+        y += fs_small + 4
+        lines += [
+            "[MeterChanBar]", "Meter=Bar", "MeasureName=MeasureChanPct", f"X={col_x}", f"Y={y}", f"W={col_w}", f"H={bar_h}",
+            "BarOrientation=Horizontal", "BarColor=#ChanBarCol#", "SolidColor=255,255,255,30",
+        ]
+        y += bar_h + 8
+
+    if c.get('show_disk', True):
+        lines += (
+            wp_child("MeasureDiskPath", "disk_path", "-")
+            + wp_child("MeasureDiskFree", "disk_free_gb", "0.0")
+            + wp_child("MeasureDiskUsed", "disk_used_pct", "0.0", max_val=100.0)
+            + [
+                "[MeterDisk]", "Meter=String", "MeterStyle=StyleText",
+                "MeasureName=MeasureDiskPath", "MeasureName2=MeasureDiskFree", "MeasureName3=MeasureDiskUsed",
+                f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
+                "Text=Диск %1 своб. %2 GiB (%3% занято)", "FontColor=#DiskBarCol#", f"FontSize={fs_small}",
+            ]
+        )
+        y += fs_small + 4
+        lines += [
+            "[MeterDiskBar]", "Meter=Bar", "MeasureName=MeasureDiskUsed", f"X={col_x}", f"Y={y}", f"W={col_w}", f"H={bar_h}",
+            "BarOrientation=Horizontal", "BarColor=#DiskBarCol#", "SolidColor=255,255,255,25",
+        ]
+        y += bar_h + 8
+    return lines, y
+
+
+def build_tuner_block(c, col_x, col_w, y, fs_small):
+    if not c.get('show_tuner', True):
+        return [], y
+    lines = (
+        wp_child("MeasureTunerName", "tuner_mode_name", "Выключен")
+        + wp_child("MeasureTunerSlots", "tuner_slots", "0")
+        + [
+            "[MeterTuner]", "Meter=String", "MeterStyle=StyleText",
+            "MeasureName=MeasureTunerName", "MeasureName2=MeasureTunerSlots",
+            f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
+            "Text=Тюнер: %1 (%2 слотов)", "FontColor=#MutCol#", f"FontSize={fs_small}",
+        ]
+    )
+    y += fs_small + 8
+    return lines, y
+
+
+def build_topn_block(c, col_x, col_w, y, fs_small):
+    if not c.get('show_top5', True):
+        return [], y
+    n = max(3, min(10, int(c.get('top_n', 5) or 5)))
+    bar_h = max(2, min(10, int(c.get('top_bar_thickness', 3) or 3)))
+
+    grp_lbl = {'trackers': 'по трекерам', 'tags': 'по тегам'}.get(c.get('top_group_by', 'torrents'), 'по раздачам')
+    per_lbl = {'1d': 'за день', '7d': 'за 7д', '30d': 'за 30д'}.get(c.get('top_period', 'all'), 'всего')
+    sc_lbl = ', log' if c.get('scale_top') == 'log10' else ''
+
+    lines = wp_child("MeasureTopTotal", "top_total_gb", "0.0") + [
+        "[MeterTopTitle]", "Meter=String", "MeterStyle=StyleText",
+        "MeasureName=MeasureTopTotal", f"X={col_x}", f"Y={y}", f"W={col_w}", "ClipString=1",
+        f"Text=Топ-{n} ({grp_lbl}, {per_lbl} %1 GiB{sc_lbl})", "FontColor=#AccCol#", f"FontSize={fs_small}", "FontWeight=700"
+    ]
+    y += fs_small + 7
+
+    row_step = fs_small + bar_h + 8
+
+    for i in range(1, n + 1):
+        txt_y = y
+        bar_y = y + fs_small + 3
+        lines += (
+            wp_child(f"MeasureTop{i}Name", f"top{i}_name", "-")
+            + wp_child(f"MeasureTop{i}Gb", f"top{i}_gb", "0.0")
+            + wp_child(f"MeasureTop{i}Pct", f"top{i}_pct", "0.0")
+            + wp_child(f"MeasureTop{i}Norm", f"top{i}_norm", "0.0", max_val=100.0)
+            + [
+                f"[MeterTop{i}Txt]", "Meter=String", "MeterStyle=StyleText",
+                f"MeasureName=MeasureTop{i}Name", f"MeasureName2=MeasureTop{i}Gb", f"MeasureName3=MeasureTop{i}Pct",
+                f"X={col_x}", f"Y={txt_y}", f"W={col_w}", "ClipString=1",
+                f"Text={i}. %1 — %2 GiB (%3%)", f"FontSize={fs_small}", "FontColor=#TxtCol#",
+                f"[MeterTop{i}Bar]", "Meter=Bar", f"MeasureName=MeasureTop{i}Norm", f"X={col_x}", f"Y={bar_y}", f"W={col_w}", f"H={bar_h}",
+                "BarOrientation=Horizontal", "BarColor=#TopBarCol#", "SolidColor=255,255,255,22",
+            ]
+        )
+        y += row_step
+
+    if c.get('show_other', True):
+        txt_y = y
+        bar_y = y + fs_small + 3
+        lines += (
+            wp_child("MeasureOtherGb", "other_gb", "0.0")
+            + wp_child("MeasureOtherPct", "other_pct", "0.0")
+            + wp_child("MeasureOtherNorm", "other_norm", "0.0", max_val=100.0)
+            + [
+                "[MeterOtherTxt]", "Meter=String", "MeterStyle=StyleText",
+                "MeasureName=MeasureOtherGb", "MeasureName2=MeasureOtherPct",
+                f"X={col_x}", f"Y={txt_y}", f"W={col_w}", "ClipString=1",
+                "Text=Остальные — %1 GiB (%2%)", f"FontSize={fs_small}", "FontColor=#MutCol#",
+                "[MeterOtherBar]", "Meter=Bar", "MeasureName=MeasureOtherNorm", f"X={col_x}", f"Y={bar_y}", f"W={col_w}", f"H={bar_h}",
+                "BarOrientation=Horizontal", "BarColor=149,165,166,200", "SolidColor=255,255,255,20",
+            ]
+        )
+        y += row_step
+
+    return lines, y
 ```
-
----
-
-После наката патча запускай:
-```bash
-python refactor_core.py --dry-run
-python refactor_core.py
-python v && python tests_smoke.py
-```
-И пересобирай `build.bat` (он сам сносит старые `build/` и `dist/` перед сборкой, так что старые хвосты в `_internal\core\` не останутся). 🚀

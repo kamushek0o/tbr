@@ -5,7 +5,9 @@ def wp_child(name, key, default_val='0.0', max_val=None):
     lines = [
         f"[{name}]", "Measure=Plugin", "Plugin=WebParser", "URL=[MeasureWeb]",
         f"RegExp=(?m)^{key}=([^\\r\\n]*)", "StringIndex=1",
-        f'Substitute="":"{default_val}"', "Group=DesktopData",
+        "RegExpSubstitute=1",
+        f'Substitute="^{key}=":"","^$":"{default_val}"',
+        "Group=DesktopData",
     ]
     if max_val is not None:
         lines += ["MinValue=0", f"MaxValue={max_val}"]
@@ -13,12 +15,15 @@ def wp_child(name, key, default_val='0.0', max_val=None):
 
 
 def build_header_block(c, layout, col_x, col_w, y, fs_title, fs_small, app_version):
+    has_st = bool(c.get('show_qb_status', True) and layout != 'compact')
+    title_w = max(80, col_w - 95) if has_st else col_w
     lines = [
-        "[MeterTitle]", "Meter=String", "MeterStyle=StyleText", f"X={col_x}", f"Y={y}",
+        "[MeterTitle]", "Meter=String", "MeterStyle=StyleText",
+        f"X={col_x}", f"Y={y}", f"W={title_w}", "ClipString=1",
         f"Text=tbr PRO v{app_version}", "FontColor=#AccCol#", f"FontSize={fs_title}", "FontWeight=800",
         'LeftMouseUpAction=["#ServerURL#"]',
     ]
-    if c.get('show_qb_status', True) and layout != 'compact':
+    if has_st:
         rx = col_x + col_w
         lines += (
             wp_child("MeasureQbStatus", "qb_status", "waiting")
