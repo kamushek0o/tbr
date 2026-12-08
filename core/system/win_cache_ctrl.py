@@ -14,6 +14,7 @@ DEFAULT_SETTINGS = {
     'min_standby_mb': 1024,
     'cooldown_sec': 300,
     'flush_modified': 0,
+    'flush_paged_pool': 0,
 }
 
 
@@ -22,6 +23,7 @@ class WinCacheController:
         self._lock = threading.Lock()
         self._last_eval_ts = 0.0
         self._last_profile_clean_ts = 0.0
+        self._unachievable_streak = 0
         self._init_tables()
         if IS_WINDOWS:
             check_admin_and_privilege(force=True)
@@ -38,6 +40,7 @@ class WinCacheController:
                             min_standby_mb INTEGER NOT NULL DEFAULT 1024,
                             cooldown_sec INTEGER NOT NULL DEFAULT 300,
                             flush_modified INTEGER NOT NULL DEFAULT 0,
+                            flush_paged_pool INTEGER NOT NULL DEFAULT 0,
                             last_clean_ts REAL NOT NULL DEFAULT 0
                         );
                         CREATE TABLE IF NOT EXISTS win_cache_history (
@@ -54,6 +57,9 @@ class WinCacheController:
                         CREATE INDEX IF NOT EXISTS idx_wincache_ts ON win_cache_history(ts DESC);
                     """)
                     conn.execute("INSERT OR IGNORE INTO win_cache_settings (id) VALUES (1)")
+                    cols = {r['name'] for r in conn.execute("PRAGMA table_info(win_cache_settings)").fetchall()}
+                    if 'flush_paged_pool' not in cols:
+                        conn.execute("ALTER TABLE win_cache_settings ADD COLUMN flush_paged_pool INTEGER NOT NULL DEFAULT 0")
             except Exception as e:
                 write_error_log("win_cache_ctrl init", e)
 
@@ -74,17 +80,19 @@ class WinCacheController:
         min_sb = max(128, min(65536, int(data.get('min_standby_mb', 1024) or 1024)))
         cd = max(60, min(3600, int(data.get('cooldown_sec', 300) or 300)))
         flush_mod = 1 if data.get('flush_modified') else 0
+        flush_paged = 1 if data.get('flush_paged_pool') else 0
+        self._unachievable_streak = 0
 
         with app_state_db._lock:
             with app_state_db._get_conn() as conn:
                 conn.execute(
                     """UPDATE win_cache_settings
                        SET auto_enabled = ?, min_free_pct = ?, min_standby_mb = ?,
-                           cooldown_sec = ?, flush_modified = ?
+                           cooldown_sec = ?, flush_modified = ?, flush_paged_pool = ?
                        WHERE id = 1""",
-                    (auto_en, min_free, min_sb, cd, flush_mod)
+                    (auto_en, min_free, min_sb, cd, flush_mod, flush_paged)
                 )
-        app_state_db.add_audit_event('system', 'Настройки кэша Windows', f"auto={bool(auto_en)}, ram<{min_free}%, standby>={min_sb}MB, cd={cd}s", actor='admin')
+        app_state_db.add_audit_event('system', 'Настройки кэша Windows', f"auto={bool(auto_en)}, ram<{min_free}%, standby>={min_sb}MB, cd={cd}s, paged={bool(flush_paged)}", actor='admin')
         return self.get_settings()
 
     def _get_24h_stats(self):
@@ -117,23 +125,28 @@ class WinCacheController:
         st = self.get_settings()
         freed_24h, last_ev, hist = self._get_24h_stats()
         last_str = datetime.datetime.fromtimestamp(last_ev['ts']).strftime('%d.%m %H:%M:%S') if last_ev else 'Ещё не выполнялась'
+        unachievable = bool(mem.get('exact_lists') and float(st.get('min_free_pct') or 0) > float(mem.get('avail_pct') or 0))
         return {
             'memory': mem, 'settings': st, 'freed_24h_mb': freed_24h,
             'last_clean_fmt': last_str, 'last_event': last_ev,
             'history': hist, 'qb_advisor': self.get_qb_memory_advisor(),
+            'unachievable_warn': unachievable, 'backoff_active': self._unachievable_streak > 0,
         }
 
-    def execute_clean(self, trigger_type='manual', details='', actor='system', override_flush=None):
+    def execute_clean(self, trigger_type='manual', details='', actor='system', override_flush=None, override_paged=None):
         if not IS_WINDOWS:
             return False, "Доступно только на Windows", None
 
         with self._lock:
             st = self.get_settings()
             flush_mod = bool(st.get('flush_modified')) if override_flush is None else bool(override_flush)
-            ok, msg, res = purge_windows_cache(flush_modified=flush_mod)
+            flush_paged = bool(st.get('flush_paged_pool')) if override_paged is None else bool(override_paged)
+            ok, msg, res = purge_windows_cache(flush_modified=flush_mod, flush_paged_pool=flush_paged)
             if not ok or not res:
                 return False, msg, None
 
+            paged_note = f" • Пул -{res['paged_freed_mb']} МБ" if (flush_paged and res.get('paged_freed_mb', 0) > 0) else ""
+            full_det = f"{details}{paged_note}".strip(" •")
             now = time.time()
             with app_state_db._lock:
                 with app_state_db._get_conn() as conn:
@@ -142,15 +155,15 @@ class WinCacheController:
                         """INSERT INTO win_cache_history
                            (ts, trigger_type, freed_mb, before_free_mb, after_free_mb, standby_before_mb, flushed_modified, details)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (now, trigger_type, res['freed_mb'], res['before_free_mb'], res['after_free_mb'], res['standby_before_mb'], 1 if flush_mod else 0, details[:160])
+                        (now, trigger_type, res['freed_mb'], res['before_free_mb'], res['after_free_mb'], res['standby_before_mb'], 1 if flush_mod else 0, full_det[:160])
                     )
                     conn.execute("DELETE FROM win_cache_history WHERE ts < ?", (now - 14 * 86400,))
 
             lbl = {'manual': 'Ручная очистка кэша RAM', 'auto_ram': 'Автоочистка кэша RAM', 'profile_enter': 'Очистка кэша (профиль тюнера)'}.get(trigger_type, 'Очистка кэша RAM')
-            aud_det = f"Освобождено +{res['freed_mb']} МБ ({res['before_free_mb']} → {res['after_free_mb']} МБ)" + (f" • {details}" if details else "")
+            aud_det = f"Освобождено +{res['freed_mb']} МБ ({res['before_free_mb']} → {res['after_free_mb']} МБ)" + (f" • {full_det}" if full_det else "")
             write_log('system', f"{lbl}: {aud_det}")
             app_state_db.add_audit_event('system', lbl, aud_det, actor=actor)
-            return True, f"Освобождено {res['freed_mb']} МБ ({res['before_free_mb']} → {res['after_free_mb']} МБ)", res
+            return True, f"Освобождено {res['freed_mb']} МБ ({res['before_free_mb']} → {res['after_free_mb']} МБ){paged_note}", res
 
     def tick_auto_clean(self):
         if not IS_WINDOWS:
@@ -163,19 +176,29 @@ class WinCacheController:
         st = self.get_settings()
         if not st.get('auto_enabled'):
             return
-        if (time.time() - float(st.get('last_clean_ts') or 0)) < max(60, int(st.get('cooldown_sec') or 300)):
+        eff_cd = max(60, int(st.get('cooldown_sec') or 300))
+        if self._unachievable_streak > 0:
+            eff_cd = max(eff_cd, 1800)
+        if (time.time() - float(st.get('last_clean_ts') or 0)) < eff_cd:
             return
 
         mem = get_memory_breakdown()
         if not mem.get('has_privilege') or not mem.get('exact_lists'):
             return
 
-        if mem['free_pct'] < float(st.get('min_free_pct') or 12.0) and mem['standby_mb'] >= float(st.get('min_standby_mb') or 1024):
-            self.execute_clean(
+        min_free_pct = float(st.get('min_free_pct') or 12.0)
+        if mem.get('avail_pct', 0.0) >= min_free_pct:
+            self._unachievable_streak = 0
+
+        if mem['free_pct'] < min_free_pct and mem['standby_mb'] >= float(st.get('min_standby_mb') or 1024):
+            ok, _, res = self.execute_clean(
                 trigger_type='auto_ram',
                 details=f"RAM своб. {mem['free_pct']}% (<{st['min_free_pct']}%), Standby {mem['standby_mb']} МБ",
                 actor='autopilot'
             )
+            if ok and res and mem.get('total_mb', 0) > 0:
+                after_pct = (float(res['after_free_mb']) / float(mem['total_mb'])) * 100.0
+                self._unachievable_streak = (self._unachievable_streak + 1) if after_pct < min_free_pct else 0
 
     def on_profile_enter(self, profile_name):
         if not IS_WINDOWS:

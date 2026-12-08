@@ -37,9 +37,10 @@ def api_win_cache_clean():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
     d = request.get_json(silent=True) or {}
     override_flush = d.get('flush_modified') if 'flush_modified' in d else None
+    override_paged = d.get('flush_paged_pool') if 'flush_paged_pool' in d else None
     prof = g.get('profile')
     actor = (prof.get('login') or prof.get('name') or 'admin') if prof else 'admin'
-    ok, msg, res = win_cache_ctrl.execute_clean(trigger_type='manual', details='Ручная очистка из панели', actor=actor, override_flush=override_flush)
+    ok, msg, res = win_cache_ctrl.execute_clean(trigger_type='manual', details='Ручная очистка из панели', actor=actor, override_flush=override_flush, override_paged=override_paged)
     return jsonify({'success': ok, 'message': msg, 'result': res, 'status': win_cache_ctrl.get_status()}), (200 if ok else 400)
 
 

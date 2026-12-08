@@ -41,10 +41,15 @@ async function loadWinCacheStatus() {
         }
 
         document.getElementById('wc-free-val').textContent = mem.exact_lists ? `${_fmtMbOrGb(mem.free_mb)} (${mem.free_pct}%)` : `~${_fmtMbOrGb(mem.free_mb)} (avail)`;
+        const avEl = document.getElementById('wc-avail-val');
+        if (avEl) avEl.textContent = `${_fmtMbOrGb(mem.avail_mb)} (${mem.avail_pct ?? 0}%)`;
         document.getElementById('wc-standby-val').textContent = mem.exact_lists ? _fmtMbOrGb(mem.standby_mb) : 'нужны права Адм.';
         document.getElementById('wc-mod-val').textContent = mem.exact_lists ? _fmtMbOrGb(mem.modified_mb) : 'нужны права Адм.';
+        const pgEl = document.getElementById('wc-paged-val');
+        if (pgEl) pgEl.textContent = mem.paged_pool_mb ? _fmtMbOrGb(mem.paged_pool_mb) : '—';
         document.getElementById('wc-24h-val').textContent = _fmtMbOrGb(d.freed_24h_mb || 0);
         document.getElementById('wc-last-val').textContent = d.last_clean_fmt || '—';
+        document.getElementById('wc-loop-warn')?.classList.toggle('hidden', !d.unachievable_warn);
 
         const advBox = document.getElementById('wc-qb-advisor');
         if (advBox) {
@@ -60,6 +65,8 @@ async function loadWinCacheStatus() {
             document.getElementById('wc-min-sb').value = st.min_standby_mb ?? 1024;
             document.getElementById('wc-cooldown').value = st.cooldown_sec ?? 300;
             document.getElementById('wc-flush-mod').checked = Boolean(st.flush_modified);
+            const fpChk = document.getElementById('wc-flush-paged');
+            if (fpChk) fpChk.checked = Boolean(st.flush_paged_pool);
         }
 
         const tbody = document.getElementById('wc-history-tbody'), hist = d.history || [];
@@ -103,7 +110,8 @@ async function saveWinCacheSettings() {
             min_free_pct: parseFloat(document.getElementById('wc-min-free').value) || 12,
             min_standby_mb: parseInt(document.getElementById('wc-min-sb').value) || 1024,
             cooldown_sec: parseInt(document.getElementById('wc-cooldown').value) || 300,
-            flush_modified: document.getElementById('wc-flush-mod').checked
+            flush_modified: document.getElementById('wc-flush-mod').checked,
+            flush_paged_pool: document.getElementById('wc-flush-paged')?.checked || false
         };
         const res = await api('/api/win_cache/settings', 'POST', payload);
         const d = await res.json();
@@ -114,10 +122,12 @@ async function saveWinCacheSettings() {
 }
 
 async function cleanWinCacheNow() {
-    const flushMod = document.getElementById('wc-flush-mod').checked, btn = document.getElementById('wc-btn-clean-now');
+    const flushMod = document.getElementById('wc-flush-mod').checked;
+    const flushPaged = document.getElementById('wc-flush-paged')?.checked || false;
+    const btn = document.getElementById('wc-btn-clean-now');
     if (btn) btn.disabled = true;
     try {
-        const res = await api('/api/win_cache/clean', 'POST', { flush_modified: flushMod });
+        const res = await api('/api/win_cache/clean', 'POST', { flush_modified: flushMod, flush_paged_pool: flushPaged });
         const d = await res.json();
         alert(d.success ? `✅ ${d.message}` : `❌ ${d.message || d.error}`);
         loadWinCacheStatus();

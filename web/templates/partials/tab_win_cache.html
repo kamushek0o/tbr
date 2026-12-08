@@ -23,10 +23,16 @@
 
         <div class="tuner-telemetry-grid mb-10">
             <div class="tuner-stat-card"><div class="lbl-xs muted-text">Чистая свободная RAM</div><div id="wc-free-val" class="val-sm accent-txt">—</div></div>
+            <div class="tuner-stat-card"><div class="lbl-xs muted-text">Доступно (Free + Standby)</div><div id="wc-avail-val" class="val-sm">—</div></div>
             <div class="tuner-stat-card"><div class="lbl-xs muted-text">Кэш чтения (Standby)</div><div id="wc-standby-val" class="val-sm blue-txt">—</div></div>
             <div class="tuner-stat-card"><div class="lbl-xs muted-text">Очередь записи (Modified)</div><div id="wc-mod-val" class="val-sm orange-txt">—</div></div>
+            <div class="tuner-stat-card"><div class="lbl-xs muted-text">Выгружаемый пул (Paged)</div><div id="wc-paged-val" class="val-sm">—</div></div>
             <div class="tuner-stat-card"><div class="lbl-xs muted-text">Освобождено за 24ч</div><div id="wc-24h-val" class="val-sm purple-txt">—</div></div>
             <div class="tuner-stat-card"><div class="lbl-xs muted-text">Последняя очистка</div><div id="wc-last-val" class="val-sm" style="font-size:12px;">—</div></div>
+        </div>
+
+        <div id="wc-loop-warn" class="card hidden mb-10" style="background:rgba(243,156,18,0.12); border:1px solid var(--warning); color:#f39c12; padding:7px 10px; font-size:12px;">
+            ⚠️ Порог чистой RAM выше всего доступного объёма (Free+Standby). Включён анти-луп 30 мин — снизьте порог до 1–3% или повысьте Мин. Standby.
         </div>
 
         <div id="wc-qb-advisor" class="card mb-10" style="background:var(--bg-input); padding:8px 10px; font-size:12px;">
@@ -43,9 +49,13 @@
                 <div class="tuner-field grow-1"><span class="lbl-micro">Мин. кэш Standby (МБ)</span><input id="wc-min-sb" type="number" min="128" max="65536" step="128" class="form-control tuner-num-input" value="1024"></div>
                 <div class="tuner-field grow-1"><span class="lbl-micro">Пауза (60..3600с)</span><input id="wc-cooldown" type="number" min="60" max="3600" step="30" class="form-control tuner-num-input" value="300"></div>
             </div>
-            <label class="row-gap pointer lbl-xs" style="color:var(--warning);">
+            <label class="row-gap pointer lbl-xs mb-6" style="color:var(--warning);">
                 <input id="wc-flush-mod" type="checkbox">
                 <span>Сбрасывать кэш записи (Modified) перед очисткой <b>(при частых срабатываниях увеличивает нагрузку на HDD!)</b></span>
+            </label>
+            <label class="row-gap pointer lbl-xs" style="color:var(--info);">
+                <input id="wc-flush-paged" type="checkbox">
+                <span>Сбрасывать системный кэш и выгружаемый пул (Working Sets / Paged Pool) перед очисткой Standby</span>
             </label>
         </div>
 

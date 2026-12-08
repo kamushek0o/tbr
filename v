@@ -15,7 +15,7 @@ REQUIRED_FILES = [
     "core/qb/qb_actions.py", "core/autopilot/automation_db.py", "core/autopilot/automation_eval.py", "core/analytics/history_queries.py",
     "core/tuner/tuner_presets.py", "core/tuner/tuner_migrations.py", "core/tuner/tuner_db.py", "core/tuner/tuner_math.py",
     "core/tuner/tuner_disk_win.py", "core/tuner/tuner_telemetry.py", "core/tuner/tuner_switcher.py", "core/tuner/tuner_engine.py",
-    "core/system/win_cache_api.py", "core/system/win_cache_ctrl.py", "core/autopilot/turbo_recheck.py",
+    "core/system/win_uac.py", "core/system/win_cache_api.py", "core/system/win_cache_ctrl.py", "core/autopilot/turbo_recheck.py",
     "core/rainmeter/desktop_metrics.py", "core/rainmeter/desktop_snapshot.py",
     "core/rainmeter/rainmeter_env.py", "core/rainmeter/rainmeter_fonts.py",
     "core/rainmeter/rainmeter_presets.py", "core/rainmeter/rainmeter_templates.py", "core/rainmeter/rainmeter_gen.py",
