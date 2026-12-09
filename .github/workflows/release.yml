@@ -8,6 +8,10 @@ on:
     types: [published]
   workflow_dispatch:
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -32,6 +36,21 @@ jobs:
             Write-Host "Using repo VERSION=$(Get-Content VERSION -Raw)"
           }
 
+      - name: Prepare Release Notes Mode
+        id: notes
+        shell: pwsh
+        env:
+          EVENT_BODY: ${{ github.event.release.body }}
+        run: |
+          $evBody = ($env:EVENT_BODY | Out-String).Trim()
+          if ("${{ github.event_name }}" -eq "release" -and $evBody.Length -gt 0) {
+            "mode=existing" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } elseif ((Test-Path "RELEASE_NOTES.md") -and ((Get-Content "RELEASE_NOTES.md" -Raw).Trim().Length -gt 0)) {
+            "mode=file" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "mode=auto" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -52,11 +71,30 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 dist/tbr.exe).Hash.ToLower()
           "$hash  tbr.exe" | Out-File -Encoding ascii -NoNewline dist/tbr.exe.sha256
 
-      - name: Upload EXE and SHA256 to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
+      - name: Upload EXE and Release Notes (from RELEASE_NOTES.md)
+        if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && steps.notes.outputs.mode == 'file'
         uses: softprops/action-gh-release@v2
         with:
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
           files: |
             dist/tbr.exe
             dist/tbr.exe.sha256
+
+      - name: Upload EXE (keep existing release notes)
+        if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && steps.notes.outputs.mode == 'existing'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: false
+          files: |
+            dist/tbr.exe
+            dist/tbr.exe.sha256
+
+      - name: Upload EXE (auto-generate release notes)
+        if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && steps.notes.outputs.mode == 'auto'
+        uses: softprops/action-gh-release@v2
+        with:
           generate_release_notes: true
+          files: |
+            dist/tbr.exe
+            dist/tbr.exe.sha256

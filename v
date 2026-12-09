@@ -3,7 +3,7 @@ import os
 import sys
 
 REQUIRED_FILES = [
-    "VERSION", "tests_smoke.py",
+    "VERSION", "tests_smoke.py", "publish.py",
     "core/system/version.py", "core/auth/ui_defaults.py", "core/ops/app_state_db.py", "core/system/updater.py",
     "core/autopilot/keep_awake.py", "core/autopilot/reliability.py", "core/qb/disaster_recovery.py",
     "core/qb/torrent_diff.py", "core/ops/orphan_scanner.py", "core/auth/private_vault.py",

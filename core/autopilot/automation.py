@@ -166,7 +166,7 @@ class AutomationEngine:
                         f"🤖 Сработало правило: {r['name']}",
                         [f"Раздача: {m['name']}", stat_line] + (["Действия: " + ", ".join(actions_done)] if actions_done else [])
                     )
-                    if res_n['ok'] and not res_n['dnd_deferred']:
+                    if res_n['ok'] or res_n['dnd_deferred']:
                         new_notified = True
                         new_last_ts = now_ts
 

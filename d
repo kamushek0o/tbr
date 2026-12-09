@@ -1,98 +1,94 @@
 #!/usr/bin/env python3
 """
 tbr PRO / tbr-widget — Project Context Collector
-Скрипт собирает все текстовые файлы проекта с учётом .gitignore в единый файл для промпта.
+Собирает все текстовые файлы проекта в единый project_dump.txt,
+игнорируя только бинарники, кэш, логи, БД и папки сборки (а не весь .gitignore).
 """
-
 import os
-import subprocess
 import sys
 from pathlib import Path
 
-# Бинарники и служебный мусор, который точно не надо слать в LLM
-BINARY_EXTENSIONS = {
-    ".exe", ".apk", ".aab", ".zip", ".tar", ".gz", ".7z",
-    ".db", ".sqlite", ".sqlite3", ".wal", ".shm",
-    ".png", ".jpg", ".jpeg", ".ico", ".webp", ".gif",
-    ".keystore", ".jks", ".pyc", ".pyo", ".pyd",
-    ".dll", ".so", ".dylib", ".bin", ".dat"
-}
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 OUTPUT_FILE = "project_dump.txt"
 
+IGNORE_DIRS = {
+    ".git", "__pycache__", "build", "dist", ".idea", ".vscode",
+    ".venv", "venv", "env", "node_modules", "ideaforge",
+    "logs", "_tbr_trash", ".gradle",
+    "fonts_cache", "torrent_archive", "fastresume_snapshots",
+    "qb_config_vault", "manifests", "_restore_pending", "_test_data", "_test_bt",
+}
 
-def get_git_files() -> list[str]:
-    """Получает список файлов проекта, исключая .gitignore."""
-    try:
-        cmd = ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-        return [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    except Exception as e:
-        print(f"[!] Ошибка вызова git: {e}")
-        print("[*] Убедись, что Git установлен и ты запускаешь скрипт в корне репозитория.")
-        return []
+IGNORE_FILES = {
+    OUTPUT_FILE, "patch.md", "d", "dump", "dump_project.py",
+}
+
+IGNORE_EXTENSIONS = {
+    ".exe", ".apk", ".aab", ".zip", ".rar", ".7z", ".tar", ".gz",
+    ".db", ".sqlite", ".sqlite3", ".wal", ".shm",
+    ".png", ".jpg", ".jpeg", ".ico", ".webp", ".gif", ".svg",
+    ".ttf", ".otf", ".woff", ".woff2",
+    ".keystore", ".jks", ".pyc", ".pyo", ".pyd", ".jar",
+    ".dll", ".so", ".dylib", ".bin", ".dat", ".class", ".dex",
+    ".spec", ".log", ".tmp", ".bak",
+}
 
 
 def is_text_file(filepath: Path) -> bool:
-    """Проверяет расширение и пытается прочитать первый чанк файла."""
-    if filepath.suffix.lower() in BINARY_EXTENSIONS:
+    if filepath.name in IGNORE_FILES or filepath.suffix.lower() in IGNORE_EXTENSIONS:
         return False
-    
-    # Игнорируем сам файл дампа и сам этот скрипт
-    if filepath.name in (OUTPUT_FILE, "dump_project.py"):
-        return False
-
     try:
-        with open(filepath, "tr", encoding="utf-8") as f:
-            f.read(1024)
-            return True
+        with open(filepath, "rb") as f:
+            chunk = f.read(2048)
+        if b"\x00" in chunk:
+            return False
+        chunk.decode("utf-8")
+        return True
     except (UnicodeDecodeError, OSError):
         return False
 
 
-def main():
-    root_dir = Path.cwd()
-    print(f"[*] Сканирую репозиторий в: {root_dir}")
+def collect_project_files(root: Path) -> list[Path]:
+    collected = []
+    for cur_root, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in IGNORE_DIRS)
+        for fname in sorted(files):
+            p = Path(cur_root) / fname
+            if is_text_file(p):
+                collected.append(p)
+    return collected
 
-    files = get_git_files()
+
+def main():
+    root = Path.cwd()
+    print(f"[*] Сканирую проект в: {root}")
+    files = collect_project_files(root)
     if not files:
-        print("[-] Список файлов пуст или проект не инициализирован как git-репо.")
+        print("[-] Не найдено ни одного текстового файла.")
         sys.exit(1)
 
-    collected_count = 0
-    skipped_count = 0
-
-    with open(OUTPUT_FILE, "w", encoding="utf-8") as out:
-        for rel_path in files:
-            full_path = root_dir / rel_path
-            
-            if not full_path.is_file():
-                continue
-
-            if not is_text_file(full_path):
-                skipped_count += 1
-                continue
-
+    written = 0
+    with open(root / OUTPUT_FILE, "w", encoding="utf-8", errors="replace") as out:
+        for fp in files:
+            rel = fp.relative_to(root).as_posix()
             try:
-                content = full_path.read_text(encoding="utf-8", errors="replace")
-                out.write("=" * 80 + "\n")
-                out.write(f"FILE: {rel_path.replace(os.sep, '/')}\n")
-                out.write("=" * 80 + "\n")
-                out.write(content)
-                if not content.endswith("\n"):
-                    out.write("\n")
-                out.write("\n")
-                collected_count += 1
+                content = fp.read_text(encoding="utf-8", errors="replace")
             except Exception as ex:
-                print(f"[!] Пропущен {rel_path}: {ex}")
-                skipped_count += 1
+                print(f"[!] Пропущен {rel}: {ex}")
+                continue
+            out.write("=" * 80 + "\n")
+            out.write(f"FILE: {rel}\n")
+            out.write("=" * 80 + "\n")
+            out.write(content)
+            if not content.endswith("\n"):
+                out.write("\n")
+            out.write("\n")
+            written += 1
 
-    size_mb = os.path.getsize(OUTPUT_FILE) / (1024 * 1024)
-    print("\n" + "=" * 40)
-    print(f"[+] Готово! Собрано файлов: {collected_count}")
-    print(f"[-] Пропущено (бинарники/кэш): {skipped_count}")
-    print(f"[>] Результат сохранён в: {OUTPUT_FILE} ({size_mb:.2f} MB)")
-    print("=" * 40)
+    size_mb = os.path.getsize(root / OUTPUT_FILE) / (1024 * 1024)
+    print(f"\n[+] Готово! Экспортировано файлов: {written} ({size_mb:.2f} MB) -> {OUTPUT_FILE}")
 
 
 if __name__ == "__main__":

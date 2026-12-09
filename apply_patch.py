@@ -35,7 +35,10 @@ def _read_utf8_norm(path: Path) -> str:
 def _write_utf8_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp_patch")
-    tmp.write_bytes(text.encode("utf-8"))
+    norm_text = text
+    if path.suffix.lower() in (".bat", ".cmd"):
+        norm_text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    tmp.write_bytes(norm_text.encode("utf-8"))
     os.replace(tmp, path)
 
 

@@ -58,16 +58,28 @@ def is_dnd_active_now(now_dt=None):
 
 def queue_dnd_message(title, lines):
     t_str = str(title)
-    l_json = json.dumps(list(lines or []), ensure_ascii=False)
+    l_list = list(lines or [])
+    l_json = json.dumps(l_list, ensure_ascii=False)
+    first_line = str(l_list[0]) if l_list else ""
     with app_state_db._lock:
         try:
             with app_state_db._get_conn() as conn:
-                dup = conn.execute(
-                    "SELECT 1 FROM dnd_queue WHERE title = ? AND lines_json = ? LIMIT 1",
-                    (t_str, l_json)
-                ).fetchone()
-                if dup:
-                    return
+                rows = conn.execute(
+                    "SELECT id, lines_json FROM dnd_queue WHERE title = ?",
+                    (t_str,)
+                ).fetchall()
+                for r in rows:
+                    try:
+                        ex = json.loads(r["lines_json"] or "[]")
+                        ex_first = str(ex[0]) if ex else ""
+                    except Exception:
+                        ex_first = ""
+                    if r["lines_json"] == l_json or (first_line and ex_first == first_line):
+                        conn.execute(
+                            "UPDATE dnd_queue SET lines_json = ?, created_at = ? WHERE id = ?",
+                            (l_json, time.time(), r["id"])
+                        )
+                        return
                 conn.execute(
                     "INSERT INTO dnd_queue (title, lines_json, created_at) VALUES (?, ?, ?)",
                     (t_str, l_json, time.time())
