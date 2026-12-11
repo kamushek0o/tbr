@@ -3,8 +3,9 @@ import json
 from copy import deepcopy
 
 DEFAULT_UI_SETTINGS = {
-    "version": 2,
+    "version": 3,
     "theme": "dark",
+    "unit_system": "1024",
     "custom_colors": {"bg_main": "#121214", "bg_panel": "#1a1a20", "text": "#ffffff", "accent": "#2ecc71"},
     "font": "Segoe UI",
     "allow_google_fonts": False,
@@ -58,4 +59,6 @@ def merge_ui_defaults(raw_json):
     if isinstance(data, dict):
         deep_merge(result, data)
     result["version"] = DEFAULT_UI_SETTINGS["version"]
+    if result.get("unit_system") not in ("1024", "1000"):
+        result["unit_system"] = "1024"
     return result

@@ -151,8 +151,8 @@ function renderTorrents(list) {
 
         tr.insertAdjacentHTML('beforeend', `
             <td style="white-space:normal;"><strong>${escapeHtml(item.name)}</strong>${lastSeedHtml}${errHtml}${item.tags ? ` <span class="muted-text" style="font-size:10px;">[${escapeHtml(item.tags)}]</span>` : ''}${tgtBar}</td>
-            <td>${escapeHtml(item.size_fmt)}</td>
-            <td>${escapeHtml(item.uploaded_fmt)}</td>
+            <td>${escapeHtml(formatBytesJS(item.size))}</td>
+            <td>${escapeHtml(formatBytesJS(item.uploaded))}</td>
             <td><strong class="accent-txt">${Number(item.ratio).toFixed(2)}x</strong></td>
             <td>${healthHtml}</td>
             <td><span class="badge ${st.badge}">${t(st.key)}</span></td>

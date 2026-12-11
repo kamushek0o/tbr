@@ -40,13 +40,56 @@ async function api(url, method = 'GET', body = null) {
     }
 }
 
-function formatBytesJS(bytes) {
-    if (!bytes || bytes <= 0) return '0 B';
-    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-    let val = parseFloat(bytes);
+function getUnitSystem() {
+    const ui = typeof getUiSettings === 'function' ? getUiSettings() : {};
+    return String(ui.unit_system || localStorage.getItem('tbr_unit_system') || '1024');
+}
+
+function formatBytesJS(bytes, isSpeed = false) {
+    if (bytes === null || bytes === undefined || isNaN(bytes)) return isSpeed ? '0 B/s' : '0 B';
+    const num = parseFloat(bytes);
+    if (num <= 0) return isSpeed ? '0 B/s' : '0 B';
+
+    const isDec = (getUnitSystem() === '1000');
+    const base = isDec ? 1000.0 : 1024.0;
+    const units = isDec
+        ? (isSpeed ? ['B/s', 'KB/s', 'MB/s', 'GB/s', 'TB/s', 'PB/s'] : ['B', 'KB', 'MB', 'GB', 'TB', 'PB'])
+        : (isSpeed ? ['B/s', 'KiB/s', 'MiB/s', 'GiB/s', 'TiB/s', 'PiB/s'] : ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']);
+
+    let val = num;
     let u = 0;
-    while (val >= 1024 && u < units.length - 1) { val /= 1024; u++; }
+    while (val >= base && u < units.length - 1) {
+        val /= base;
+        u++;
+    }
     return `${val.toFixed(2)} ${units[u]}`;
+}
+
+function toggleUnitSystem() {
+    const cur = getUnitSystem();
+    const next = cur === '1024' ? '1000' : '1024';
+    applyUnitSystem(next);
+}
+
+function applyUnitSystem(unitSys) {
+    const clean = (unitSys === '1000') ? '1000' : '1024';
+    localStorage.setItem('tbr_unit_system', clean);
+    if (typeof getUiSettings === 'function') {
+        const ui = getUiSettings();
+        ui.unit_system = clean;
+        if (typeof persistUiSettings === 'function') {
+            persistUiSettings(ui);
+        }
+    }
+    const btn = document.getElementById('unit-toggle-btn');
+    if (btn) btn.textContent = clean === '1000' ? '📏 1000 (KB)' : '📐 1024 (KiB)';
+
+    // Мгновенно обновляем активные элементы на экране без перезагрузки
+    if (typeof renderSummaryMeta === 'function' && typeof lastSummaryMeta !== 'undefined') renderSummaryMeta();
+    if (typeof applySummarySortAndRender === 'function' && typeof filteredSummaryItems !== 'undefined') applySummarySortAndRender();
+    if (typeof filterTorrents === 'function' && typeof visibleTorrents !== 'undefined') filterTorrents();
+    if (typeof updateStepperDisplay === 'function') updateStepperDisplay();
+    if (typeof updateMergerCalcPreview === 'function') updateMergerCalcPreview();
 }
 
 function parseDateToTs(str) {
@@ -118,6 +161,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('DOMContentLoaded', async () => {
     applyI18n();
+    applyUnitSystem(getUnitSystem());
     await loadMeAndApplyRole();
     syncTabWithHash();
     if (typeof initSystemStatusAndUpdates === 'function') initSystemStatusAndUpdates();

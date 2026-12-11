@@ -104,13 +104,64 @@
         {% include 'partials/tab_analytics_deep.html' %}
 
         <div class="card">
-            <div class="card-title" data-i18n="card_smart_calc">🔮 УМНЫЙ КАЛЬКУЛЯТОР ПРОГНОЗОВ</div>
-            <div class="grid-calc mb-10">
-                <div><label class="lbl-sm" data-i18n="lbl_object">Объект:</label><select id="smart-calc-target-type" class="form-control" onchange="onSmartCalcTargetChange()"><option value="all" data-i18n="whole_seedbox">🌐 Весь сидбокс</option></select></div>
-                <div><label id="smart-calc-goal-label" class="lbl-sm">Цель (напр: 50 тиб или 2.0x):</label><input type="text" id="smart-calc-goal" class="form-control" placeholder="50 тиб / 2.0x"></div>
-                <div><label class="lbl-sm" data-i18n="lbl_speed">Скорость (авто или МБ/с):</label><input type="text" id="smart-calc-speed" class="form-control" placeholder="авто (или 25 мб/с)" data-i18n-ph="speed_ph"></div>
-                <div style="align-self:flex-end;"><button class="btn w-full center-btn" style="padding:8px;" onclick="runSmartCalc()" data-i18n="btn_calc">🔮 Рассчитать</button></div>
+            <div class="row-between mb-8">
+                <div class="card-title" style="margin:0;" data-i18n="card_smart_calc">🔮 УМНЫЙ КАЛЬКУЛЯТОР ПРОГНОЗОВ</div>
+                <button class="btn btn-secondary btn-xs" onclick="toggleTimeStepperPanel()">⏱️ Прогноз к точной дате (Степпер 5м)</button>
             </div>
+            <div class="grid-calc mb-10">
+                <div><label class="lbl-sm" data-i18n="lbl_object">Объект:</label><select id="smart-calc-target-type" class="form-control" onchange="onSmartCalcTargetChange(); runTargetTimeForecast();"><option value="all" data-i18n="whole_seedbox">🌐 Весь сидбокс</option></select></div>
+                <div><label id="smart-calc-goal-label" class="lbl-sm">Цель (напр: 50 тиб или 2.0x):</label><input type="text" id="smart-calc-goal" class="form-control" placeholder="50 тиб / 2.0x"></div>
+                <div><label class="lbl-sm" data-i18n="lbl_speed">Скорость (авто или МБ/с):</label><input type="text" id="smart-calc-speed" class="form-control" placeholder="авто (или 25 мб/с)" data-i18n-ph="speed_ph" oninput="runTargetTimeForecast()"></div>
+                <div style="align-self:flex-end;"><button class="btn w-full center-btn" style="padding:8px;" onclick="runSmartCalc()" data-i18n="btn_calc">🔮 Рассчитать цель</button></div>
+            </div>
+
+            <!-- ТРЁХШАГОВЫЙ UI-СТЕППЕР ВЫБОРА ВРЕМЕНИ -->
+            <div id="time-stepper-panel" class="card mb-10 hidden" style="background:var(--bg-input); padding:10px 12px; border:1px solid var(--border);">
+                <div class="row-between mb-8">
+                    <div class="row-gap" style="gap:6px;">
+                        <span class="lbl-sm" style="margin:0; color:var(--accent); font-weight:800;">⏱️ ПРОГНОЗ К ВЫБРАННОМУ ВРЕМЕНИ</span>
+                        <span id="st-target-badge" class="badge badge-stall">🎯 Выберите время</span>
+                    </div>
+                    <div class="row-gap" style="gap:4px; flex-wrap:wrap;">
+                        <span class="lbl-micro muted-text">Быстро:</span>
+                        <button type="button" class="btn btn-secondary btn-xs" onclick="applyStepperQuickOffset('1h')">+1ч</button>
+                        <button type="button" class="btn btn-secondary btn-xs" onclick="applyStepperQuickOffset('6h')">+6ч</button>
+                        <button type="button" class="btn btn-secondary btn-xs" onclick="applyStepperQuickOffset('24h')">+24ч</button>
+                        <button type="button" class="btn btn-secondary btn-xs" onclick="applyStepperQuickOffset('3d')">+3д</button>
+                        <button type="button" class="btn btn-secondary btn-xs" onclick="applyStepperQuickOffset('month_end')">Конец месяца</button>
+                    </div>
+                </div>
+
+                <div class="grid-3 mb-8" style="gap:10px; align-items:start;">
+                    <!-- Шаг 1: День -->
+                    <div style="background:var(--bg-panel); padding:8px; border-radius:6px; border:1px solid var(--border);">
+                        <div class="lbl-xs mb-6"><b>1. День</b></div>
+                        <div class="row-gap mb-6" style="gap:4px;">
+                            <button type="button" class="btn btn-secondary btn-xs grow-1" onclick="setStepperDayOffset(0)">Сегодня</button>
+                            <button type="button" class="btn btn-secondary btn-xs grow-1" onclick="setStepperDayOffset(1)">Завтра</button>
+                        </div>
+                        <input type="date" id="st-date-picker" class="form-control" style="font-size:11px; padding:3px 6px;" onchange="onStepperDatePickerChange()">
+                    </div>
+
+                    <!-- Шаг 2: Час (Сетка 4x6 = 24) -->
+                    <div style="background:var(--bg-panel); padding:8px; border-radius:6px; border:1px solid var(--border);">
+                        <div class="lbl-xs mb-6"><b>2. Час (00..23)</b></div>
+                        <div id="st-hours-grid" style="display:grid; grid-template-columns: repeat(6, 1fr); gap:3px;"></div>
+                    </div>
+
+                    <!-- Шаг 3: Матрица 5-минуток (Сетка 3x4 = 12) -->
+                    <div style="background:var(--bg-panel); padding:8px; border-radius:6px; border:1px solid var(--border);">
+                        <div class="lbl-xs mb-6"><b>3. Точность до 5 мин</b></div>
+                        <div id="st-mins-grid" style="display:grid; grid-template-columns: repeat(4, 1fr); gap:3px;"></div>
+                    </div>
+                </div>
+
+                <!-- Карточка расчёта степпера -->
+                <div id="st-result-card" class="card" style="background:var(--bg-main); padding:8px 10px; border-radius:6px; border:1px solid var(--border);">
+                    <span class="lbl-xs muted-text">Выберите время выше для мгновенного расчёта</span>
+                </div>
+            </div>
+
             <div class="row-between mb-8">
                 <span class="lbl-sm accent-txt" style="font-weight:700;" data-i18n="lbl_output">🖥️ ЭКРАН ВЫВОДА:</span>
                 <div class="row-gap">

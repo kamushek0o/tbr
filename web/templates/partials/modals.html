@@ -192,7 +192,16 @@
                     <option value="oled">OLED (Чёрная)</option><option value="custom">Custom (Свои цвета)</option>
                 </select>
             </div>
-            <div class="form-group"><label>Шрифт (15 + 1):</label><select id="cust-font" class="form-control" onchange="updateFontNote(AVAILABLE_FONTS.find(f=>f.name===this.value))"></select></div>
+            <div class="form-group">
+                <label>Система единиц объёма:</label>
+                <select id="cust-unit-system" class="form-control">
+                    <option value="1024">Двоичные (1024 — KiB, MiB, GiB)</option>
+                    <option value="1000">Десятичные (1000 — KB, MB, GB)</option>
+                </select>
+            </div>
+        </div>
+        <div class="grid-2 mb-8">
+            <div class="form-group" style="grid-column: 1 / -1;"><label>Шрифт (15 + 1):</label><select id="cust-font" class="form-control" onchange="updateFontNote(AVAILABLE_FONTS.find(f=>f.name===this.value))"></select></div>
         </div>
         <div id="cust-font-note" class="lbl-xs orange-txt mb-8"></div>
         <div class="row-between mb-10">

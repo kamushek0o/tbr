@@ -29,11 +29,11 @@ const SUMMARY_COLS = [
     { id: 'uploaded', labelRu: 'Отдано', labelEn: 'Uploaded', render: i => escapeHtml(formatBytesJS(i.uploaded)) },
     { id: 'ratio', labelRu: 'Ratio', labelEn: 'Ratio', render: i => `<strong class="accent-txt">${parseFloat(i.ratio || 0).toFixed(2)}x</strong>` },
     { id: 'health_score', labelRu: 'Ценность', labelEn: 'Health', render: _renderHealthBadge },
-    { id: 'speed_all_time', labelRu: 'Ср. скорость', labelEn: 'Avg Speed', render: i => `<span class="blue-txt" style="font-weight:600;">${escapeHtml(i.speed_all_time_fmt)}</span>` },
-    { id: 'speed_1h', labelRu: 'Скор. 1ч', labelEn: '1h Speed', render: i => `<span class="purple-txt" style="font-weight:600;">${escapeHtml(i.speed_1h_fmt)}</span>` },
-    { id: 'speed_24h', labelRu: 'Скор. 24ч', labelEn: '24h Speed', render: i => `<span class="orange-txt" style="font-weight:600;">${escapeHtml(i.speed_24h_fmt)}</span>` },
-    { id: 'vol_hour', labelRu: 'МБ/ч', labelEn: 'MB/h', render: i => `<span class="purple-txt" style="font-weight:700;">${escapeHtml(trBackend(i.vol_hour_fmt))}</span>` },
-    { id: 'vol_day', labelRu: 'МБ/день', labelEn: 'MB/day', render: i => `<span class="orange-txt" style="font-weight:700;">${escapeHtml(trBackend(i.vol_day_fmt))}</span>` },
+    { id: 'speed_all_time', labelRu: 'Ср. скорость', labelEn: 'Avg Speed', render: i => `<span class="blue-txt" style="font-weight:600;">${escapeHtml(formatBytesJS(i.speed_all_time, true))}</span>` },
+    { id: 'speed_1h', labelRu: 'Скор. 1ч', labelEn: '1h Speed', render: i => `<span class="purple-txt" style="font-weight:600;">${escapeHtml(formatBytesJS(i.speed_1h, true))}</span>` },
+    { id: 'speed_24h', labelRu: 'Скор. 24ч', labelEn: '24h Speed', render: i => `<span class="orange-txt" style="font-weight:600;">${escapeHtml(formatBytesJS(i.speed_24h, true))}</span>` },
+    { id: 'vol_hour', labelRu: 'МБ/ч', labelEn: 'MB/h', render: i => `<span class="purple-txt" style="font-weight:700;">${escapeHtml(formatBytesJS(i.vol_hour))}/ч</span>` },
+    { id: 'vol_day', labelRu: 'МБ/день', labelEn: 'MB/day', render: i => `<span class="orange-txt" style="font-weight:700;">${escapeHtml(formatBytesJS(i.vol_day))}/день</span>` },
     { id: 'ratio_h_all', labelRu: 'Ratio/ч', labelEn: 'Ratio/h', render: i => `<span class="muted-text" style="font-size:11px;">${escapeHtml(trBackend(i.ratio_h_all_fmt))}</span>` },
     { id: 'created', labelRu: 'Дата', labelEn: 'Added', render: i => `<span class="muted-text" style="font-size:11px;">${escapeHtml(trBackend(i.created))}</span>` }
 ];
@@ -122,13 +122,13 @@ function renderSummaryMeta() {
     const d = lastSummaryMeta;
     if (!d) return;
     document.getElementById('sum-count').textContent = d.total_torrents;
-    document.getElementById('sum-size').textContent = d.total_size_fmt;
-    document.getElementById('sum-uploaded').textContent = d.total_uploaded_fmt;
-    document.getElementById('sum-global-hour').textContent = trBackend(d.global_hour_volume_fmt || '-');
-    document.getElementById('sum-global-hour-speed').textContent = d.global_hour_speed_fmt || '-';
+    document.getElementById('sum-size').textContent = formatBytesJS(d.total_size);
+    document.getElementById('sum-uploaded').textContent = formatBytesJS(d.total_uploaded);
+    document.getElementById('sum-global-hour').textContent = `${formatBytesJS(d.global_hour_volume)} / час`;
+    document.getElementById('sum-global-hour-speed').textContent = formatBytesJS(d.global_hour_volume / 3600.0, true);
     document.getElementById('sum-global-hour-note').textContent = trBackend(d.global_hour_note || '');
-    document.getElementById('sum-global-day').textContent = trBackend(d.global_day_volume_fmt || '-');
-    document.getElementById('sum-global-day-speed').textContent = d.global_day_speed_fmt || '-';
+    document.getElementById('sum-global-day').textContent = `${formatBytesJS(d.global_day_volume)} / день`;
+    document.getElementById('sum-global-day-speed').textContent = formatBytesJS(d.global_day_volume / 86400.0, true);
     document.getElementById('sum-ratio-h').textContent = `${trBackend(d.global_ratio_h_all_fmt)} / ${trBackend(d.global_ratio_h_day_fmt)}`;
     if (typeof renderUploadEquivalents === 'function') renderUploadEquivalents(d.total_uploaded);
 }

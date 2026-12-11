@@ -125,6 +125,12 @@ async function persistUiSettings(ui) {
 function openCustomizeModal() {
     const ui = getUiSettings();
     document.getElementById('cust-theme').value = ui.theme || 'dark';
+    const uSel = document.getElementById('cust-unit-system');
+    if (uSel) uSel.value = ui.unit_system || getUnitSystem() || '1024';
+    const uSel = document.getElementById('cust-unit-system');
+    if (uSel) uSel.value = ui.unit_system || getUnitSystem() || '1024';
+    const uSel = document.getElementById('cust-unit-system');
+    if (uSel) uSel.value = ui.unit_system || getUnitSystem() || '1024';
     const cc = ui.custom_colors || {};
     document.getElementById('cust-bg-main').value = cc.bg_main || '#121214';
     document.getElementById('cust-bg-panel').value = cc.bg_panel || '#1a1a20';
@@ -212,6 +218,21 @@ function renderClientColorEditors(clientColors) {
 async function saveCustomization() {
     const ui = getUiSettings();
     ui.theme = document.getElementById('cust-theme').value;
+    const uSel = document.getElementById('cust-unit-system');
+    if (uSel) {
+        ui.unit_system = uSel.value || '1024';
+        applyUnitSystem(ui.unit_system);
+    }
+    const uSel = document.getElementById('cust-unit-system');
+    if (uSel) {
+        ui.unit_system = uSel.value || '1024';
+        applyUnitSystem(ui.unit_system);
+    }
+    const uSel = document.getElementById('cust-unit-system');
+    if (uSel) {
+        ui.unit_system = uSel.value || '1024';
+        applyUnitSystem(ui.unit_system);
+    }
     ui.custom_colors = {
         bg_main: document.getElementById('cust-bg-main').value, bg_panel: document.getElementById('cust-bg-panel').value,
         text: document.getElementById('cust-text').value, accent: document.getElementById('cust-accent').value
