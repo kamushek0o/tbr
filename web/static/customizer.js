@@ -30,6 +30,7 @@ function getUiSettings() {
     } catch (e) {}
     return {
         theme: 'dark',
+        unit_system: '1024',
         custom_colors: { bg_main: '#121214', bg_panel: '#1a1a20', text: '#ffffff', accent: '#2ecc71' },
         font: 'Segoe UI', allow_google_fonts: false, mobile_mode: true,
         charts: {
@@ -125,12 +126,9 @@ async function persistUiSettings(ui) {
 function openCustomizeModal() {
     const ui = getUiSettings();
     document.getElementById('cust-theme').value = ui.theme || 'dark';
-    const uSel = document.getElementById('cust-unit-system');
-    if (uSel) uSel.value = ui.unit_system || getUnitSystem() || '1024';
-    const uSel = document.getElementById('cust-unit-system');
-    if (uSel) uSel.value = ui.unit_system || getUnitSystem() || '1024';
-    const uSel = document.getElementById('cust-unit-system');
-    if (uSel) uSel.value = ui.unit_system || getUnitSystem() || '1024';
+    const unitInp = document.getElementById('cust-unit-system');
+    if (unitInp) unitInp.value = ui.unit_system || (typeof getUnitSystem === 'function' ? getUnitSystem() : '1024');
+
     const cc = ui.custom_colors || {};
     document.getElementById('cust-bg-main').value = cc.bg_main || '#121214';
     document.getElementById('cust-bg-panel').value = cc.bg_panel || '#1a1a20';
@@ -218,20 +216,10 @@ function renderClientColorEditors(clientColors) {
 async function saveCustomization() {
     const ui = getUiSettings();
     ui.theme = document.getElementById('cust-theme').value;
-    const uSel = document.getElementById('cust-unit-system');
-    if (uSel) {
-        ui.unit_system = uSel.value || '1024';
-        applyUnitSystem(ui.unit_system);
-    }
-    const uSel = document.getElementById('cust-unit-system');
-    if (uSel) {
-        ui.unit_system = uSel.value || '1024';
-        applyUnitSystem(ui.unit_system);
-    }
-    const uSel = document.getElementById('cust-unit-system');
-    if (uSel) {
-        ui.unit_system = uSel.value || '1024';
-        applyUnitSystem(ui.unit_system);
+    const unitInp = document.getElementById('cust-unit-system');
+    if (unitInp) {
+        ui.unit_system = unitInp.value || '1024';
+        if (typeof applyUnitSystem === 'function') applyUnitSystem(ui.unit_system);
     }
     ui.custom_colors = {
         bg_main: document.getElementById('cust-bg-main').value, bg_panel: document.getElementById('cust-bg-panel').value,
