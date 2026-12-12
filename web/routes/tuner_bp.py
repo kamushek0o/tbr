@@ -67,6 +67,11 @@ def api_tuner_settings():
         upd['default_profile_id'] = str(d['default_profile_id'])
     if d.get('override_policy') in ('2h', 'until_window', 'until_rule'):
         upd['manual_override_policy'] = d['override_policy']
+    if 'ram_metric_mode' in d:
+        m = str(d['ram_metric_mode']).strip().lower()
+        if m in ('available', 'free'):
+            cfg.set('RAM_Metric_Mode', m)
+            cfg.save()
     update_tuner_state(**upd)
     return jsonify({'success': True})
 

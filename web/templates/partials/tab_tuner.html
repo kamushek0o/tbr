@@ -16,7 +16,10 @@
     <div class="tuner-telemetry-grid mb-10">
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap" id="tel-disk-title">Загрузка диска</div><div id="tel-disk" class="val-sm">—</div></div>
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Проц (другие прог.)</div><div id="tel-cpu" class="val-sm">—</div></div>
-        <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Запас памяти (RAM)</div><div id="tel-ram" class="val-sm">—</div></div>
+        <div class="tuner-stat-card pointer" id="tel-ram-card" title="Загрузка памяти...">
+            <div class="lbl-xs muted-text no-wrap" id="tel-ram-lbl">Запас памяти (RAM)</div>
+            <div id="tel-ram" class="val-sm">—</div>
+        </div>
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Канал qB</div><div id="tel-chan" class="val-sm accent-txt">—</div></div>
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Сеть (другие прог.)</div><div id="tel-net" class="val-sm">—</div></div>
         <div class="tuner-stat-card"><div class="lbl-xs muted-text no-wrap">Пиров / Заполн.</div><div id="tel-slots" class="val-sm blue-txt">—</div></div>
@@ -146,6 +149,13 @@
                         <option value="2h">Уступать 2 часа</option>
                         <option value="until_window">До конца текущего окна</option>
                         <option value="until_rule">Пока не сработает правило</option>
+                    </select>
+                </div>
+                <div class="tuner-field grow-1">
+                    <span class="lbl-micro">Метрика RAM для тюнера:</span>
+                    <select id="tr-ram-metric-mode" class="form-control">
+                        <option value="available">Доступно (Free + Standby кэш, реком.)</option>
+                        <option value="free">Чистая свободная (только Free)</option>
                     </select>
                 </div>
             </div>

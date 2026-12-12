@@ -188,6 +188,8 @@ class TelemetryCollector:
 
         disk_raw, disk_label = self._measure_disk_busy(dt_ms, live, target_disk)
         cpu_ext_raw, ram_free_raw, net_ext_raw = 0.0, 100.0, 0.0
+        ram_avail_raw = 100.0
+        used_gb, cached_gb, avail_gb, tot_gb = 0.0, 0.0, 0.0, 0.0
 
         if HAS_PSUTIL:
             try:
@@ -200,7 +202,18 @@ class TelemetryCollector:
                 pass
             try:
                 vm = psutil.virtual_memory()
-                ram_free_raw = (vm.available / max(1, vm.total)) * 100.0
+                tot_b = max(1, vm.total)
+                ram_avail_raw = (vm.available / tot_b) * 100.0
+                ram_pure_free_raw = (getattr(vm, 'free', vm.available) / tot_b) * 100.0
+                
+                metric_mode = cfg.get('RAM_Metric_Mode', 'available').strip().lower()
+                ram_free_raw = ram_pure_free_raw if metric_mode == 'free' else ram_avail_raw
+                
+                tot_gb = round(vm.total / (1024 ** 3), 1)
+                used_gb = round(vm.used / (1024 ** 3), 1)
+                avail_gb = round(vm.available / (1024 ** 3), 1)
+                cached_b = getattr(vm, 'cached', 0) or max(0, vm.available - getattr(vm, 'free', 0))
+                cached_gb = round(cached_b / (1024 ** 3), 1)
             except Exception:
                 pass
             try:
@@ -224,10 +237,19 @@ class TelemetryCollector:
         cur_slots = max(1, int(current_max_uploads or 1))
         slots_fill_pct = min(100.0, (active_up_peers / cur_slots) * 100.0)
 
+        ram_mode = cfg.get('RAM_Metric_Mode', 'available').strip().lower()
         return {
             'psutil_available': HAS_PSUTIL,
             'disk_busy': round(ema_disk, 1), 'monitored_disk_label': disk_label,
-            'cpu_ext': round(ema_cpu, 1), 'ram_free': round(ema_ram, 1),
+            'cpu_ext': round(ema_cpu, 1),
+            'ram_free': round(ema_ram, 1),
+            'ram_mode': ram_mode,
+            'ram_mode_label': 'Доступно' if ram_mode == 'available' else 'Чистая',
+            'ram_used_gb': used_gb,
+            'ram_cached_gb': cached_gb,
+            'ram_avail_gb': avail_gb,
+            'ram_total_gb': tot_gb,
+            'ram_tooltip': f"Используется: {used_gb} ГБ | Кэш: {cached_gb} ГБ | Доступно: {avail_gb} ГБ (всего {tot_gb} ГБ)",
             'net_ext_bps': int(ema_net_ext), 'net_ext_pct': round(net_ext_pct, 1),
             'qb_up_bps': int(ema_qb_up), 'channel_pct': round(chan_pct, 1),
             'active_up_peers': active_up_peers, 'slots_fill_pct': round(slots_fill_pct, 1),

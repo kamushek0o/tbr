@@ -85,7 +85,8 @@ class AppConfig:
             'Digest_Last_Sent_Ts': '0',
             'Snooze_Saved_DL': '0',
             'Snooze_Saved_UP': '0',
-            'Max_Channel_Mbps': '1000'
+            'Max_Channel_Mbps': '1000',
+            'RAM_Metric_Mode': 'available'
         }
         changed = False
         for k, v in defaults.items():

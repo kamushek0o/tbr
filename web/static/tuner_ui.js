@@ -89,6 +89,7 @@ async function refreshTunerState(initEditors = false) {
             const pSec = document.getElementById('tr-poll-sec'); if (pSec) pSec.value = _tunerState.poll_interval_sec || 3;
             const dSel = document.getElementById('tr-def-profile'); if (dSel) dSel.value = _tunerState.default_profile_id || 'performance';
             const ovSel = document.getElementById('tr-ov-policy'); if (ovSel) ovSel.value = _tunerState.manual_override_policy || '2h';
+            const rModeSel = document.getElementById('tr-ram-metric-mode'); if (rModeSel) rModeSel.value = tel.ram_mode || 'available';
         }
 
         const chk = document.getElementById('tuner-auto-chk');
@@ -105,6 +106,13 @@ async function refreshTunerState(initEditors = false) {
         setTxt('tel-disk', tel.psutil_available === false ? 'нет psutil' : `${tel.disk_busy ?? 0}%`);
         setTxt('tel-cpu', `${tel.cpu_ext ?? 0}%`);
         setTxt('tel-ram', `${tel.ram_free ?? 0}%`);
+        if (tel.ram_mode_label) {
+            setTxt('tel-ram-lbl', `Запас памяти (${tel.ram_mode_label})`);
+        }
+        const ramCard = document.getElementById('tel-ram-card');
+        if (ramCard && tel.ram_tooltip) {
+            ramCard.title = tel.ram_tooltip;
+        }
         setTxt('tel-chan', `${tel.channel_pct ?? 0}%`);
         setTxt('tel-net', `${tel.net_ext_pct ?? 0}%`);
         const curMu = (_tunerState.current_limits || {}).max_uploads || (_tunerState.baseline || {}).max_uploads || '—';
@@ -149,7 +157,8 @@ async function saveTunerGlobalSettings() {
     const res = await api('/api/tuner/settings', 'POST', {
         poll_interval_sec: parseInt(document.getElementById('tr-poll-sec')?.value) || 3,
         default_profile_id: document.getElementById('tr-def-profile')?.value || 'performance',
-        override_policy: document.getElementById('tr-ov-policy')?.value || '2h'
+        override_policy: document.getElementById('tr-ov-policy')?.value || '2h',
+        ram_metric_mode: document.getElementById('tr-ram-metric-mode')?.value || 'available'
     });
     if (res.ok) { alert('✅ Общие настройки тюнера сохранены'); refreshTunerState(); }
 }
