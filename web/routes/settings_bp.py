@@ -56,7 +56,7 @@ def login():
         return render_template('login.html', csrf_token=get_csrf_token(), error='Слишком много попыток входа. Подождите 10 минут.'), 429
 
     login_val, pwd = request.form.get('login', '').strip(), request.form.get('password', '').strip()
-    real_pwd = cfg.get('Web_Password', '')
+    real_pwd = cfg.get('Web_Password', '').strip()
     if real_pwd and hmac.compare_digest(pwd, real_pwd) and (not login_val or login_val.lower() == 'admin'):
         adm = profiles_db.get_default_admin()
         if adm:
@@ -158,10 +158,10 @@ def api_settings():
         new_p = int(data.get('web_port', old_p))
         if not (1 <= new_p <= 65535):
             raise ValueError
-        qb_ip = str(data.get('qb_ip', '')).strip()
+        qb_ip = str(data.get('qb_ip') or '').strip()
         if not is_allowed_qb_ip(qb_ip):
             return jsonify({'success': False, 'error': 'Недопустимый IP qBittorrent'}), 400
-        qb_port_raw = str(data.get('qb_port', '')).strip()
+        qb_port_raw = str(data.get('qb_port') or '').strip()
         if qb_port_raw and not (1 <= int(qb_port_raw) <= 65535):
             raise ValueError
         w1, w2, w3 = int(data.get('w1', 70)), int(data.get('w2', 30)), int(data.get('w3', 0))
@@ -170,15 +170,16 @@ def api_settings():
             raise ValueError
         ka_min_kb = max(0, min(1000000, int(data.get('keep_awake_min_kb', 500))))
         wd_timeout = max(2, min(10, int(data.get('watchdog_timeout_min', 3))))
+        max_ch_mbps = max(10, min(100000, int(data.get('max_channel_mbps', 1000)))) if 'max_channel_mbps' in data else None
     except (ValueError, TypeError):
         return jsonify({'success': False, 'error': 'Некорректные числовые параметры'}), 400
 
-    new_host = str(data.get('web_host', '127.0.0.1')).strip() or '127.0.0.1'
-    new_pass = str(data.get('web_password', '')).strip()
+    new_host = str(data.get('web_host') or '127.0.0.1').strip() or '127.0.0.1'
+    new_pass = str(data.get('web_password') or '').strip()
     if new_host not in ('127.0.0.1', 'localhost') and not (new_pass or cfg.get('Web_Password', '').strip()):
         return jsonify({'success': False, 'error': 'Для внешнего хоста обязательно задайте пароль!'}), 400
 
-    wd_exe = str(data.get('watchdog_exe_path', '')).strip()
+    wd_exe = str(data.get('watchdog_exe_path') or '').strip()
     if wd_exe and ('..' in wd_exe or (os.name == 'nt' and not wd_exe.lower().endswith('.exe'))):
         return jsonify({'success': False, 'error': 'Некорректный путь к исполняемому файлу'}), 400
 
@@ -204,10 +205,10 @@ def api_settings():
         cfg.set('AutoRecheck_Enabled', str(bool(data.get('auto_recheck_enabled'))))
     if 'manifest_weekly' in data:
         cfg.set('Manifest_Weekly', str(bool(data.get('manifest_weekly'))))
-    if 'max_channel_mbps' in data:
-        cfg.set('Max_Channel_Mbps', str(max(10, min(100000, int(data.get('max_channel_mbps', 1000))))))
+    if max_ch_mbps is not None:
+        cfg.set('Max_Channel_Mbps', str(max_ch_mbps))
     if 'monitored_disk' in data:
-        cfg.set('Monitored_Disk_Path', str(data.get('monitored_disk', '')).strip())
+        cfg.set('Monitored_Disk_Path', str(data.get('monitored_disk') or '').strip())
     cfg.save()
 
     if not cfg.getboolean('KeepAwake_Enabled', False):

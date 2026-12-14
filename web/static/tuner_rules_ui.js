@@ -71,7 +71,7 @@ function syncRuleFormDisabledStates() {
 function _renderAppChipHtml(exe, removable = true) {
     const meta = _friendlyAppsMap[exe.toLowerCase()];
     const lbl = meta ? `${meta.icon} ${meta.name}` : `🖥️ ${exe}`;
-    const btn = removable ? ` <b class="pointer" onclick="removeAppFromRule('${escapeHtml(exe)}')">×</b>` : '';
+    const btn = removable ? ` <b class="pointer" data-exe="${escapeHtml(exe)}" onclick="removeAppFromRule(this.dataset.exe)">×</b>` : '';
     return `<span class="tuner-chip">${escapeHtml(lbl)}${btn}</span>`;
 }
 
@@ -98,11 +98,13 @@ function toggleAppInRule(exe) {
 
 function addManualAppToRule() {
     const inp = document.getElementById('apps-modal-manual');
-    const val = (inp?.value || '').trim();
+    const raw = (inp?.value || '').trim().replace(/^["']|["']$/g, '');
+    const val = (raw.split(/[\\/]/).pop() || '').trim();
     if (!val) return;
     if (!_editingRuleApps.some(x => x.toLowerCase() === val.toLowerCase())) _editingRuleApps.push(val);
     inp.value = '';
     renderRuleAppChips();
+    filterAppsCatalog();
 }
 
 function openNewRuleForm() {
@@ -110,8 +112,13 @@ function openNewRuleForm() {
     _editingRuleApps = [];
     document.getElementById('tr-edit-title').textContent = 'Новое правило';
     document.getElementById('tr-f-name').value = '';
+    const tSel = document.getElementById('tr-f-target');
+    if (tSel && [...tSel.options].some(o => o.value === 'comfort')) tSel.value = 'comfort';
     document.getElementById('tr-f-proc-en').checked = true;
     document.getElementById('tr-f-sched-en').checked = false;
+    document.getElementById('tr-f-sched-start').value = '01:00';
+    document.getElementById('tr-f-sched-end').value = '08:00';
+    document.querySelectorAll('.tr-f-day').forEach(d => { d.checked = true; });
     document.getElementById('tr-f-ext-en').checked = false;
     document.getElementById('tr-f-cpu-en').checked = true; document.getElementById('tr-f-cpu-w').value = 45; document.getElementById('tr-f-cpu-r').value = 25;
     document.getElementById('tr-f-net-en').checked = true; document.getElementById('tr-f-net-w').value = 25; document.getElementById('tr-f-net-r').value = 12;
@@ -216,7 +223,7 @@ function filterAppsCatalog() {
         return `<div><div class="lbl-micro mb-6">${grp.icon} ${escapeHtml(grp.category)}</div><div class="row-wrap" style="gap:4px;">` +
             items.map(a => {
                 const active = _editingRuleApps.some(x => x.toLowerCase() === a.exe.toLowerCase());
-                return `<button type="button" class="${active ? 'btn btn-xs' : 'btn btn-secondary btn-xs'}" onclick="toggleAppInRule('${escapeHtml(a.exe)}')">${a.icon} ${escapeHtml(a.name)}</button>`;
+                return `<button type="button" class="${active ? 'btn btn-xs' : 'btn btn-secondary btn-xs'}" data-exe="${escapeHtml(a.exe)}" onclick="toggleAppInRule(this.dataset.exe)">${a.icon} ${escapeHtml(a.name)}</button>`;
             }).join('') + '</div></div>';
     }).join('');
 }
@@ -231,6 +238,6 @@ async function loadRunningAppsForModal() {
     const list = (await res.json()).processes || [];
     box.innerHTML = list.map(p => {
         const cnt = p.count > 1 ? ` ×${p.count}` : '';
-        return `<button type="button" class="btn btn-secondary btn-xs" onclick="toggleAppInRule('${escapeHtml(p.exe)}')" title="${escapeHtml(p.exe)}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} (${escapeHtml(p.exe)})${cnt}</button>`;
+        return `<button type="button" class="btn btn-secondary btn-xs" data-exe="${escapeHtml(p.exe)}" onclick="toggleAppInRule(this.dataset.exe)" title="${escapeHtml(p.exe)}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} (${escapeHtml(p.exe)})${cnt}</button>`;
     }).join('') || '<span class="lbl-xs muted-text">Процессы не найдены</span>';
 }

@@ -24,16 +24,17 @@ def build_header_block(c, layout, col_x, col_w, y, fs_title, fs_small, app_versi
     ]
     if has_st:
         rx = col_x + col_w
+        st_w = max(60, col_w - title_w - 6)
         lines += (
             wp_child("MeasureQbStatus", "qb_status", "waiting")
             + wp_child("MeasureAlertText", "alert_text", "Ожидание...")
             + [
                 "[MeterQbStatus]", "Meter=String", "MeterStyle=StyleText",
                 "MeasureName=MeasureQbStatus", "MeasureName2=MeasureAlertText",
-                f"X={rx}", f"Y={y}", "StringAlign=Right",
+                f"X={rx}", f"Y={y}", f"W={st_w}", "ClipString=1", "StringAlign=Right",
                 "Text=%1 (%2)", "FontColor=#MutCol#", f"FontSize={fs_small}",
                 "[MeterQbErr]", "Meter=String", "MeterStyle=StyleText",
-                f"X={rx}", f"Y={y}", "StringAlign=Right",
+                f"X={rx}", f"Y={y}", f"W={st_w}", "ClipString=1", "StringAlign=Right",
                 "Text=offline", "FontColor=#MutCol#", f"FontSize={fs_small}", "Hidden=1",
             ]
         )
@@ -41,10 +42,11 @@ def build_header_block(c, layout, col_x, col_w, y, fs_title, fs_small, app_versi
     return lines, y
 
 
-def build_speed_hist_block(c, col_x, col_w, y, fs_val, fs_small, cap_def, sp_key, unit_lbl, up_rgb, dl_rgb):
+def build_speed_hist_block(c, col_x, col_w, y, fs_val, fs_small, cap_def, sp_key, unit_lbl, up_rgb, dl_rgb, sp_prec=2):
     max_num = max(0.1, float(cap_def or 100.0))
     gh = int(c.get('graph_height', 56))
     rx = col_x + col_w
+    half_w = max(40, (col_w - 6) // 2)
 
     lines = (
         wp_child("MeasureUp", f"up_{sp_key}", "0.0", max_val=max_num)
@@ -53,9 +55,9 @@ def build_speed_hist_block(c, col_x, col_w, y, fs_val, fs_small, cap_def, sp_key
     if c.get('show_speed', True):
         lines += [
             "[MeterUp]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureUp",
-            f"X={col_x}", f"Y={y}", f"Text=UP: %1 {unit_lbl}", f"FontColor={up_rgb},255", f"FontSize={fs_val}", "FontWeight=700",
+            f"X={col_x}", f"Y={y}", f"W={half_w}", "ClipString=1", f"NumOfDecimals={int(sp_prec)}", f"Text=UP: %1 {unit_lbl}", f"FontColor={up_rgb},255", f"FontSize={fs_val}", "FontWeight=700",
             "[MeterDl]", "Meter=String", "MeterStyle=StyleText", "MeasureName=MeasureDl",
-            f"X={rx}", f"Y={y}", "StringAlign=Right", f"Text=DL: %1 {unit_lbl}", f"FontColor={dl_rgb},255", f"FontSize={fs_val}",
+            f"X={rx}", f"Y={y}", f"W={half_w}", "ClipString=1", "StringAlign=Right", f"NumOfDecimals={int(sp_prec)}", f"Text=DL: %1 {unit_lbl}", f"FontColor={dl_rgb},255", f"FontSize={fs_val}",
         ]
         y += fs_val + 8
 
@@ -82,8 +84,8 @@ def build_speed_hist_block(c, col_x, col_w, y, fs_val, fs_small, cap_def, sp_key
 def build_bars_24h_block(c, col_x, col_w, y, fs_small):
     if not c.get('show_24h_bars', True):
         return [], y
-    slot_w = max(4, col_w // 24)
-    bar_w = max(3, slot_w - 2)
+    slot_w = max(3, col_w // 24)
+    bar_w = max(2, slot_w - (1 if slot_w <= 4 else 2))
     h24 = int(c.get('graph_24h_height', 40))
     sc_lbl = ' (log)' if c.get('scale_24h') == 'log10' else ''
 

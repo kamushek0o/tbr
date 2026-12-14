@@ -47,6 +47,7 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
 
     fs_title, fs_val, fs_small = int(c.get('font_title_size', 12)), int(c.get('font_val_size', 11)), int(c.get('font_small_size', 9))
     sp_unit = c.get('speed_unit', 'mib')
+    sp_prec = max(0, min(2, int(c.get('speed_precision', 2) if c.get('speed_precision') is not None else 2)))
     unit_lbl = {'mbps': 'Mbit/s', 'mbs': 'MB/s'}.get(sp_unit, 'MiB/s')
     sp_key = {'mbps': 'mbps', 'mbs': 'mbs'}.get(sp_unit, 'mib')
 
@@ -56,7 +57,12 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
     bdr_w = int(c.get('border_width', 1))
 
     cap_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
-    cap_def = float(cap_mbps) if sp_unit == 'mbps' else round((cap_mbps * 1_000_000) / 8.0 / (1024 * 1024), 2)
+    if sp_unit == 'mbps':
+        cap_def = float(cap_mbps)
+    elif sp_unit == 'mbs':
+        cap_def = round(cap_mbps / 8.0, 2)
+    else:
+        cap_def = round((cap_mbps * 1_000_000) / 8.0 / (1024 * 1024), 2)
 
     bg_rgb = _rgb_str(_hex_to_rgb_tuple(c['bg_color'], (26, 26, 32)))
     bg2_rgb = _rgb_str(_hex_to_rgb_tuple(c.get('bg_color2'), (13, 13, 18)))
@@ -112,7 +118,7 @@ def generate_rainmeter_ini(rm_cfg, server_url, api_token):
         if b_id == 'header':
             return build_header_block(c, layout, col_x, col_w, cur_y, fs_title, fs_small, ver)
         if b_id == 'speed_hist':
-            return build_speed_hist_block(c, col_x, col_w, cur_y, fs_val, fs_small, cap_def, sp_key, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t))
+            return build_speed_hist_block(c, col_x, col_w, cur_y, fs_val, fs_small, cap_def, sp_key, unit_lbl, _rgb_str(up_t), _rgb_str(dl_t), sp_prec=sp_prec)
         if b_id == 'bars_24h':
             return build_bars_24h_block(c, col_x, col_w, cur_y, fs_small)
         if b_id == 'gauges':

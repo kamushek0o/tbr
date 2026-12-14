@@ -82,7 +82,7 @@ def ping_trackers_dns_tcp(max_hosts=25):
             if scheme == 'udp':
                 return {'host': host, 'port': t_port, 'scheme': 'udp', 'dns_ok': True, 'tcp_ok': None, 'latency_ms': dns_ms, 'error': ''}
             t1 = time.monotonic()
-            with socket.create_connection((addrs[0][4][0], t_port), timeout=3.0):
+            with socket.create_connection((host, t_port), timeout=3.0):
                 tcp_ms = round((time.monotonic() - t1) * 1000.0, 1)
             return {'host': host, 'port': t_port, 'scheme': scheme, 'dns_ok': True, 'tcp_ok': True, 'latency_ms': tcp_ms, 'error': ''}
         except Exception as e:
@@ -105,7 +105,7 @@ def check_network_interface_guard():
         return {'enabled': enabled, 'ok': True, 'reason': 'qb_down', 'current': '', 'current_name': ''}
 
     cur_iface = str(prefs.get('current_network_interface') or '').strip()
-    cur_name = str(prefs.get('current_network_interface_name') or cur_iface).strip()
+    cur_name = str(prefs.get('current_interface_name') or prefs.get('current_network_interface_name') or cur_iface).strip()
     expected = cfg.get('Expected_Net_Interface', '').strip()
     if not enabled or not expected:
         return {'enabled': enabled, 'ok': True, 'current': cur_iface, 'current_name': cur_name}

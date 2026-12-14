@@ -84,7 +84,7 @@ def get_protocol_efficiency(ip, port, live, hidden_hashes=None):
                     flags = str(p.get('flags') or '')
                     ip_addr = str(p.get('ip') or '')
                     spd = int(p.get('up_speed', 0) or 0) + int(p.get('dl_speed', 0) or 0)
-                    if 'u' in flags:
+                    if 'P' in flags:
                         utp_cnt += 1
                         utp_spd += spd
                     else:
@@ -97,11 +97,15 @@ def get_protocol_efficiency(ip, port, live, hidden_hashes=None):
             except Exception:
                 pass
 
+    utp_bps = int(round(utp_spd / max(1, utp_cnt)))
+    tcp_bps = int(round(tcp_spd / max(1, tcp_cnt)))
     return {
         'utp': utp_cnt, 'tcp': tcp_cnt,
         'ipv4': v4_cnt, 'ipv6': v6_cnt,
-        'utp_avg_kbs': round((utp_spd / max(1, utp_cnt)) / 1024.0, 1),
-        'tcp_avg_kbs': round((tcp_spd / max(1, tcp_cnt)) / 1024.0, 1),
+        'utp_avg_bps': utp_bps,
+        'tcp_avg_bps': tcp_bps,
+        'utp_avg_kbs': round(utp_bps / 1024.0, 1),
+        'tcp_avg_kbs': round(tcp_bps / 1024.0, 1),
         'sampled': len(active)
     }
 

@@ -149,7 +149,7 @@ def _spawn_updater_bat(pid, current_exe, new_exe):
         "start \"\" \"%CUR%\"\r\n"
         "del /F /Q \"%~f0\" >NUL 2>&1\r\n"
     )
-    with open(bat_path, "w", encoding="utf-8") as f:
+    with open(bat_path, "w", encoding="utf-8", newline="") as f:
         f.write(script)
 
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)

@@ -99,6 +99,7 @@ function applyUiSettings(ui) {
     for (const [k, v] of Object.entries(palette)) root.style.setProperty(`--${k.replace('_', '-')}`, v);
     document.body.dataset.theme = theme;
     document.body.classList.toggle('mobile-cards-on', ui.mobile_mode !== false);
+    if (typeof syncUnitToggleBtn === 'function') syncUnitToggleBtn(ui.unit_system || '1024');
     if (typeof updateMobileCardsBtn === 'function') updateMobileCardsBtn();
 
     const fontObj = AVAILABLE_FONTS.find(f => f.name === ui.font) || AVAILABLE_FONTS[0];

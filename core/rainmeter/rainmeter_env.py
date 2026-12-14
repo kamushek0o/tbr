@@ -106,7 +106,7 @@ def check_rainmeter_env():
     tbr_skin_dir = os.path.join(skins_dir, 'tbrPRO') if skins_dir else ''
     skin_ini = os.path.join(tbr_skin_dir, 'tbrPRO.ini') if tbr_skin_dir else ''
     fonts_dir = os.path.join(tbr_skin_dir, '@Resources', 'Fonts') if tbr_skin_dir else ''
-    fonts_ok = os.path.isdir(fonts_dir) and any(f.lower().endswith('.ttf') for f in os.listdir(fonts_dir))
+    fonts_ok = os.path.isdir(fonts_dir) and any(f.lower().endswith(('.ttf', '.otf', '.ttc')) for f in os.listdir(fonts_dir))
 
     return {
         'is_windows': True, 'local_supported': True,

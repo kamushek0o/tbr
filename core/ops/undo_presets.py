@@ -98,20 +98,23 @@ def import_presets_json(data):
     for r in (data.get('automation_rules') or []):
         if not isinstance(r, dict):
             continue
-        rid = automation_engine.add_rule(
-            name=str(r.get('name', 'Импорт'))[:64],
-            min_ratio=float(r.get('min_ratio', 0) or 0),
-            min_seed_days=float(r.get('min_seed_days', 0) or 0),
-            action_pause=bool(r.get('action_pause', False)),
-            action_tag=str(r.get('action_tag', '') or '')[:32],
-            notify=bool(r.get('notify', True)),
-            time_mode=str(r.get('time_mode', 'seeding_time')),
-            min_uploaded_bytes=int(r.get('min_uploaded_bytes', 0) or 0),
-            speed_op=str(r.get('speed_op', '') or ''),
-            speed_bytes=float(r.get('speed_bytes', 0) or 0),
-            speed_window_min=int(r.get('speed_window_min', 60) or 60),
-            action_remove_tag=str(r.get('action_remove_tag', '') or '')[:32]
-        )
+        try:
+            rid = automation_engine.add_rule(
+                name=str(r.get('name', 'Импорт'))[:64],
+                min_ratio=float(r.get('min_ratio', 0) or 0),
+                min_seed_days=float(r.get('min_seed_days', 0) or 0),
+                action_pause=bool(r.get('action_pause', False)),
+                action_tag=str(r.get('action_tag', '') or '')[:32],
+                notify=bool(r.get('notify', True)),
+                time_mode=str(r.get('time_mode', 'seeding_time')),
+                min_uploaded_bytes=int(r.get('min_uploaded_bytes', 0) or 0),
+                speed_op=str(r.get('speed_op', '') or ''),
+                speed_bytes=float(r.get('speed_bytes', 0) or 0),
+                speed_window_min=int(r.get('speed_window_min', 60) or 60),
+                action_remove_tag=str(r.get('action_remove_tag', '') or '')[:32]
+            )
+        except (ValueError, TypeError):
+            return False, "Некорректные числовые поля в automation_rules"
         if rid:
             # Все импортируемые правила строго ВЫКЛЮЧЕНЫ (#29)
             automation_engine.toggle_rule(rid)

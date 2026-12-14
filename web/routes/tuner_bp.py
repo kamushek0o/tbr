@@ -11,7 +11,7 @@ from core.tuner.tuner_db import (
     list_switch_rules, save_switch_rule, delete_switch_rule, move_switch_rule,
     get_tuner_history
 )
-from core.tuner.tuner_telemetry import list_running_processes_smart
+from core.tuner.tuner_procs import list_running_processes_smart
 from core.tuner.tuner_engine import tuner_engine
 
 tuner_bp = Blueprint('tuner_bp', __name__)
@@ -19,6 +19,11 @@ tuner_bp = Blueprint('tuner_bp', __name__)
 
 def _not_admin():
     return g.get('role') != 'admin'
+
+
+def _json_dict():
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else {}
 
 
 @tuner_bp.route('/api/tuner/state')
@@ -41,7 +46,7 @@ def api_tuner_state():
 def api_tuner_mode():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
+    d = _json_dict()
     ok, msg = tuner_engine.set_mode(
         str(d.get('mode', 'off')).strip(),
         auto_switch=d.get('auto_switch'),
@@ -56,7 +61,7 @@ def api_tuner_mode():
 def api_tuner_settings():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
+    d = _json_dict()
     upd = {}
     if 'poll_interval_sec' in d:
         try:
@@ -90,24 +95,27 @@ def api_tuner_profiles():
         return jsonify({'error': 'Только для Admin'}), 403
     if request.method == 'GET':
         return jsonify({'profiles': list_tuner_profiles()})
-    d = request.get_json(silent=True) or {}
-    if d.get('reset_builtins'):
-        return jsonify({'success': True, 'profiles': reset_builtin_presets()})
-    if d.get('delete_id'):
-        ok, msg = delete_tuner_profile(str(d['delete_id']))
-        return jsonify({'success': ok, 'message': msg, 'profiles': list_tuner_profiles()}), (200 if ok else 400)
-    if d.get('clone_from'):
-        src = get_tuner_profiles_map().get(str(d['clone_from']))
-        if not src:
-            return jsonify({'success': False, 'error': 'Исходный профиль не найден'}), 404
-        saved = save_tuner_profile('', d.get('name') or f"{src['name']} (копия)", d.get('icon') or src['icon'], src['config'], is_new=True)
-        return jsonify({'success': True, 'profile': saved, 'profiles': list_tuner_profiles()})
+    d = _json_dict()
+    try:
+        if d.get('reset_builtins'):
+            return jsonify({'success': True, 'profiles': reset_builtin_presets()})
+        if d.get('delete_id'):
+            ok, msg = delete_tuner_profile(str(d['delete_id']))
+            return jsonify({'success': ok, 'message': msg, 'profiles': list_tuner_profiles()}), (200 if ok else 400)
+        if d.get('clone_from'):
+            src = get_tuner_profiles_map().get(str(d['clone_from']))
+            if not src:
+                return jsonify({'success': False, 'error': 'Исходный профиль не найден'}), 404
+            saved = save_tuner_profile('', d.get('name') or f"{src['name']} (копия)", d.get('icon') or src['icon'], src['config'], is_new=True)
+            return jsonify({'success': True, 'profile': saved, 'profiles': list_tuner_profiles()})
 
-    saved = save_tuner_profile(
-        d.get('id', ''), d.get('name', 'Профиль'), d.get('icon', '⚙️'),
-        d.get('config') or {}, is_new=bool(d.get('is_new', False))
-    )
-    return jsonify({'success': bool(saved), 'profile': saved, 'profiles': list_tuner_profiles()})
+        saved = save_tuner_profile(
+            d.get('id', ''), d.get('name', 'Профиль'), d.get('icon', '⚙️'),
+            d.get('config') or {}, is_new=bool(d.get('is_new', False))
+        )
+        return jsonify({'success': bool(saved), 'profile': saved, 'profiles': list_tuner_profiles()})
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': f'Некорректные параметры профиля: {e}'}), 400
 
 
 @tuner_bp.route('/api/tuner/rules', methods=['GET', 'POST'])
@@ -116,7 +124,7 @@ def api_tuner_rules():
         return jsonify({'error': 'Только для Admin'}), 403
     if request.method == 'GET':
         return jsonify({'rules': list_switch_rules()})
-    d = request.get_json(silent=True) or {}
+    d = _json_dict()
     try:
         if d.get('delete_id'):
             delete_switch_rule(int(d['delete_id']))

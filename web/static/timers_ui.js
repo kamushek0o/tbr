@@ -167,7 +167,7 @@ async function openExpirationModal() {
                     document.getElementById('exp-time-val').value = leftH;
                     document.getElementById('exp-time-unit').value = 'hours';
                 }
-                if (ex.target_uploaded) document.getElementById('exp-target-gib').value = Math.round(ex.target_uploaded / (1024 ** 3));
+                if (ex.target_uploaded) document.getElementById('exp-target-gib').value = +(ex.target_uploaded / (1024 ** 3)).toFixed(2);
                 document.getElementById('exp-delete-files').checked = Boolean(ex.delete_files);
             }
         }
@@ -241,9 +241,11 @@ function renderTaggingRules(rules) {
 
 async function saveDndDigestSchedule() {
     const days = [...document.querySelectorAll('.dnd-day-chk:checked')].map(c => parseInt(c.value));
+    const rawHour = parseInt(document.getElementById('digest-hour')?.value, 10);
+    const rawWd = parseInt(document.getElementById('digest-weekday')?.value, 10);
     const payload = {
         dnd: { enabled: document.getElementById('dnd-enabled')?.checked || false, start: document.getElementById('dnd-start')?.value || '23:00', end: document.getElementById('dnd-end')?.value || '08:00', days },
-        digest: { mode: document.getElementById('digest-mode')?.value || 'off', hour: parseInt(document.getElementById('digest-hour')?.value) || 21, weekday: parseInt(document.getElementById('digest-weekday')?.value) ?? 6 }
+        digest: { mode: document.getElementById('digest-mode')?.value || 'off', hour: Number.isNaN(rawHour) ? 21 : rawHour, weekday: Number.isNaN(rawWd) ? 6 : rawWd }
     };
     const res = await api('/api/notifications/schedule', 'POST', payload);
     const d = await res.json();

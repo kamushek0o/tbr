@@ -91,10 +91,12 @@ def reindex_torrent_files(force=False):
                 conn.execute("DELETE FROM indexed_hashes")
 
     indexed_cnt = 0
+    seen_hashes = set()
     for ent in os.scandir(BT_BACKUP_PATH):
         if not ent.is_file() or not ent.name.lower().endswith('.torrent'):
             continue
         hl = ent.name[:-8].lower()
+        seen_hashes.add(hl)
         mtime = ent.stat().st_mtime
         if hl in known and abs(known[hl] - mtime) < 1.0:
             continue
@@ -115,7 +117,16 @@ def reindex_torrent_files(force=False):
         except Exception:
             continue
 
-    return {'success': True, 'indexed': indexed_cnt, 'fts5': _HAS_FTS5}
+    stale = [h for h in known if h not in seen_hashes]
+    if stale:
+        with _LOCK:
+            with _get_conn() as conn:
+                tbl = "files_fts" if _HAS_FTS5 else "files_plain"
+                for h in stale:
+                    conn.execute(f"DELETE FROM {tbl} WHERE hash_id = ?", (h,))
+                    conn.execute("DELETE FROM indexed_hashes WHERE hash_id = ?", (h,))
+
+    return {'success': True, 'indexed': indexed_cnt, 'removed': len(stale), 'fts5': _HAS_FTS5}
 
 
 def search_files_fts(query, limit=25, hidden_hashes=None):
@@ -128,7 +139,7 @@ def search_files_fts(query, limit=25, hidden_hashes=None):
         try:
             with _get_conn() as conn:
                 if _HAS_FTS5:
-                    tokens = [f'"{tok.replace(chr(34), "")}"*' for tok in q.split() if tok.strip()]
+                    tokens = [f'"{cl}"*' for tok in q.split() for cl in (tok.replace('"', '').strip(),) if cl]
                     if not tokens:
                         return []
                     rows = conn.execute("SELECT hash_id, torrent_name, file_path, file_size FROM files_fts WHERE files_fts MATCH ? LIMIT ?", (" ".join(tokens), limit * 3)).fetchall()

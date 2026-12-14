@@ -73,11 +73,26 @@ def get_tuner_profiles_map():
     return {p['id']: p for p in list_tuner_profiles()}
 
 
+def _sanitize_cfg_by_template(tmpl, val):
+    out = {}
+    for k, tv in tmpl.items():
+        v = val.get(k, tv) if isinstance(val, dict) else tv
+        if isinstance(tv, dict):
+            out[k] = _sanitize_cfg_by_template(tv, v)
+        elif isinstance(tv, bool):
+            out[k] = bool(v)
+        elif isinstance(tv, int):
+            out[k] = int(float(v)) if v not in (None, '') else tv
+        else:
+            out[k] = str(v) if v is not None else tv
+    return out
+
+
 def save_tuner_profile(pid, name, icon, config_dict, is_new=False):
     clean_id = _slugify(pid or name)
     clean_name = str(name or '').strip()[:40] or 'Профиль'
     clean_icon = str(icon or '⚙️').strip()[:8] or '⚙️'
-    merged = merge_profile_config(BASE_PROFILE_TEMPLATE, config_dict)
+    merged = _sanitize_cfg_by_template(BASE_PROFILE_TEMPLATE, merge_profile_config(BASE_PROFILE_TEMPLATE, config_dict))
     now = time.time()
     with app_state_db._lock:
         with app_state_db._get_conn() as conn:
@@ -112,7 +127,9 @@ def delete_tuner_profile(pid):
             conn.execute("UPDATE tuner_switch_rules SET enabled = 0 WHERE target_profile_id = ?", (pid,))
             conn.execute("DELETE FROM tuner_profiles WHERE id = ?", (pid,))
             if st.get('mode') == pid:
-                conn.execute("UPDATE tuner_state SET mode = ? WHERE id = 1", (st.get('default_profile_id', 'performance'),))
+                conn.execute("UPDATE tuner_state SET mode = ?, current_limits_json = '{}' WHERE id = 1", (st.get('default_profile_id', 'performance'),))
+            if st.get('manual_override_mode') == pid:
+                conn.execute("UPDATE tuner_state SET manual_override_mode = '', manual_override_until = 0 WHERE id = 1")
     return True, "Профиль удалён (связанные правила отключены)"
 
 

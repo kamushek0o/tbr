@@ -1,4 +1,5 @@
 # web/routes/automation_bp.py
+import math
 from flask import Blueprint, request, jsonify
 
 from utils.config import cfg
@@ -26,6 +27,8 @@ def _parse_rule_payload(data, self_rule_id=None):
         speed_win = max(1, min(10080, int(data.get('speed_window_min') or 60)))
         raw_cd = data.get('min_notify_cooldown_sec')
         min_cd = max(0, min(86400, int(raw_cd if raw_cd is not None and raw_cd != '' else 300)))
+        if not (math.isfinite(min_ratio) and math.isfinite(min_days) and math.isfinite(speed_bytes)):
+            raise ValueError
     except (ValueError, TypeError):
         return None, 'Некорректные числовые параметры правила'
 
@@ -152,14 +155,24 @@ def api_automation_update_rule():
 @automation_bp.route('/api/automation/rules/toggle', methods=['POST'])
 def api_automation_toggle_rule():
     rid = (request.get_json(silent=True) or {}).get('id')
-    if not rid:
-        return jsonify({'success': False}), 400
-    return jsonify({'success': automation_engine.toggle_rule(rid)})
+    try:
+        rid_int = int(rid)
+        if rid_int <= 0:
+            raise ValueError
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректный ID правила'}), 400
+    ok = automation_engine.toggle_rule(rid_int)
+    return jsonify({'success': ok}), (200 if ok else 404)
 
 
 @automation_bp.route('/api/automation/rules/delete', methods=['POST'])
 def api_automation_delete_rule():
     rid = (request.get_json(silent=True) or {}).get('id')
-    if not rid:
-        return jsonify({'success': False}), 400
-    return jsonify({'success': automation_engine.delete_rule(rid)})
+    try:
+        rid_int = int(rid)
+        if rid_int <= 0:
+            raise ValueError
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректный ID правила'}), 400
+    ok = automation_engine.delete_rule(rid_int)
+    return jsonify({'success': ok}), (200 if ok else 404)

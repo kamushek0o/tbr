@@ -56,6 +56,16 @@ def calculate_target_time_forecast(db, target_ts, target_type, target_hash, spee
     nw2 = raw_w2 / total_w if total_w > 0 else 0.0
     nw3 = raw_w3 / total_w if total_w > 0 else 0.0
 
+    req_days = 21 if raw_w3 > 0 else (14 if raw_w2 > 0 else 7)
+    cnt, min_ts = db.get_snapshot_range_info()
+    days_available = (now_ts - min_ts) / 86400.0 if (cnt and min_ts) else 0.0
+    if not is_manual and (cnt < 2 or days_available < (req_days - 0.15)):
+        return {
+            'success': False, 'need_manual': True,
+            'days_available': round(days_available, 1), 'req_days': req_days,
+            'error': f"Недостаточно данных (накоплено {days_available:.1f} из {req_days} дн.). Укажите скорость вручную."
+        }
+
     # Просчитываем 24 часовых слота
     hourly_basis = []
     for h_idx in range(24):
@@ -67,16 +77,15 @@ def calculate_target_time_forecast(db, target_ts, target_type, target_hash, spee
             d1 = db.get_hist_delta(slot_start - (168 * 3600), slot_end - (168 * 3600), is_seedbox, t_hash_lower) if nw1 > 0 else 0
             d2 = db.get_hist_delta(slot_start - (336 * 3600), slot_end - (336 * 3600), is_seedbox, t_hash_lower) if nw2 > 0 else 0
             d3 = db.get_hist_delta(slot_start - (504 * 3600), slot_end - (504 * 3600), is_seedbox, t_hash_lower) if nw3 > 0 else 0
-            hourly_basis.append(max(1024.0, (nw1 * d1) + (nw2 * d2) + (nw3 * d3)))
+            hourly_basis.append(max(0.0, (nw1 * d1) + (nw2 * d2) + (nw3 * d3)))
 
-    # Интегрируем по часам и 5-минуткам
+    # Интегрируем по часам и 5-минуткам (по epoch, без DST-ловушек)
     total_forecast_bytes = 0.0
     cur_sim = now_ts
     slot_cursor = 0
 
     while cur_sim < target_ts:
-        dt_cur = datetime.datetime.fromtimestamp(cur_sim)
-        next_hour = (dt_cur.replace(minute=0, second=0, microsecond=0) + datetime.timedelta(hours=1)).timestamp()
+        next_hour = float(((int(cur_sim) // 3600) + 1) * 3600)
         seg_end = min(target_ts, next_hour)
         seg_sec = max(0.0, seg_end - cur_sim)
         hour_vol = hourly_basis[slot_cursor % 24]

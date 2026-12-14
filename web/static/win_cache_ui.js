@@ -59,7 +59,7 @@ async function loadWinCacheStatus() {
             else advBox.innerHTML = `✅ <b>Советник qBittorrent:</b> задано ограничение <code>memory_working_set_limit = ${adv.limit_mib} MiB</code>.`;
         }
 
-        if (document.activeElement?.closest('#win-cache-card') === null) {
+        if (!document.activeElement?.matches('#win-cache-card input, #win-cache-card select')) {
             document.getElementById('wc-auto-en').checked = Boolean(st.auto_enabled);
             document.getElementById('wc-min-free').value = st.min_free_pct ?? 12;
             document.getElementById('wc-min-sb').value = st.min_standby_mb ?? 1024;
@@ -130,9 +130,8 @@ async function cleanWinCacheNow() {
         const res = await api('/api/win_cache/clean', 'POST', { flush_modified: flushMod, flush_paged_pool: flushPaged });
         const d = await res.json();
         alert(d.success ? `✅ ${d.message}` : `❌ ${d.message || d.error}`);
-        loadWinCacheStatus();
-    } catch (e) { console.error('[WinCache] cleanWinCacheNow:', e); }
-    finally { if (btn) btn.disabled = false; }
+        await loadWinCacheStatus();
+    } catch (e) { console.error('[WinCache] cleanWinCacheNow:', e); await loadWinCacheStatus(); }
 }
 
 setInterval(() => {

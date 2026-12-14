@@ -7,7 +7,7 @@ FONTS_CACHE_DIR = os.path.join(APP_DATA_DIR, "fonts_cache")
 os.makedirs(FONTS_CACHE_DIR, exist_ok=True)
 
 AVAILABLE_FONTS_CATALOG = [
-    {'name': 'Segoe UI', 'label': 'Segoe UI (System)', 'web': False, 'files': ('seguisb.ttf', 'segoeui.ttf')},
+    {'name': 'Segoe UI', 'label': 'Segoe UI (System)', 'web': False, 'files': ('segoeui.ttf', 'seguisb.ttf')},
     {'name': 'Arial', 'label': 'Arial', 'web': False, 'files': ('arial.ttf', 'arialbd.ttf')},
     {'name': 'Verdana', 'label': 'Verdana', 'web': False, 'files': ('verdana.ttf', 'verdanab.ttf')},
     {'name': 'Tahoma', 'label': 'Tahoma', 'web': False, 'files': ('tahoma.ttf', 'tahomabd.ttf')},
@@ -46,8 +46,10 @@ def _download_google_font(font_meta):
         with urllib.request.urlopen(req, timeout=12.0) as resp:
             data = resp.read()
             if len(data) > 1024:
-                with open(dst, 'wb') as f:
+                tmp = dst + '.tmp'
+                with open(tmp, 'wb') as f:
                     f.write(data)
+                os.replace(tmp, dst)
                 return fname, data
     except Exception as e:
         write_error_log(f"download font {font_meta['name']}", e)

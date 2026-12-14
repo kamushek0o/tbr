@@ -111,8 +111,8 @@ function openQbDiffModal(snapName) {
         selA.add(new Option(b.name, b.name));
         selB.add(new Option(b.name, b.name));
     });
-    if (_qbVaultList.length > 1) selA.selectedIndex = 1;
     selB.value = snapName;
+    if (_qbVaultList.length > 1) selA.selectedIndex = (selB.selectedIndex === 0 ? 1 : 0);
     document.getElementById('qb-diff-modal').style.display = 'flex';
     runQbConfigDiff();
 }

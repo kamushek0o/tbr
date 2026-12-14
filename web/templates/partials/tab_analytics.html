@@ -111,7 +111,7 @@
             <div class="grid-calc mb-10">
                 <div><label class="lbl-sm" data-i18n="lbl_object">Объект:</label><select id="smart-calc-target-type" class="form-control" onchange="onSmartCalcTargetChange(); runTargetTimeForecast();"><option value="all" data-i18n="whole_seedbox">🌐 Весь сидбокс</option></select></div>
                 <div><label id="smart-calc-goal-label" class="lbl-sm">Цель (напр: 50 тиб или 2.0x):</label><input type="text" id="smart-calc-goal" class="form-control" placeholder="50 тиб / 2.0x"></div>
-                <div><label class="lbl-sm" data-i18n="lbl_speed">Скорость (авто или МБ/с):</label><input type="text" id="smart-calc-speed" class="form-control" placeholder="авто (или 25 мб/с)" data-i18n-ph="speed_ph" oninput="runTargetTimeForecast()"></div>
+                <div><label class="lbl-sm" data-i18n="lbl_speed">Скорость (авто или МБ/с):</label><input type="text" id="smart-calc-speed" class="form-control" placeholder="авто (или 25 мб/с)" data-i18n-ph="speed_ph" oninput="debouncedTargetTimeForecast()"></div>
                 <div style="align-self:flex-end;"><button class="btn w-full center-btn" style="padding:8px;" onclick="runSmartCalc()" data-i18n="btn_calc">🔮 Рассчитать цель</button></div>
             </div>
 

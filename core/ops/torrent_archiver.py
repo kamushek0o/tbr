@@ -56,6 +56,7 @@ def sync_torrent_archive():
     with app_state_db._lock:
         with app_state_db._get_conn() as conn:
             uid_map = {r['torrent_hash']: r['torrent_uid'] for r in conn.execute("SELECT torrent_hash, torrent_uid FROM torrent_lineage").fetchall()}
+            old_tags = {r['hash_id']: r['tags'] for r in conn.execute("SELECT hash_id, tags FROM torrent_archive_index").fetchall()}
 
     added, now = 0, time.time()
     records = []
@@ -64,10 +65,10 @@ def sync_torrent_archive():
             continue
         hl = ent.name[:-8].lower()
         gz_path = os.path.join(ARCHIVE_DIR, hl + '.torrent.gz')
-        lv = live_lower.get(hl, {})
+        lv = live_lower.get(hl)
         st = parsed.get(hl, {})
-        name = str(lv.get('name') or st.get('name') or hl)
-        tags = str(lv.get('tags') or '')
+        name = str((lv or {}).get('name') or st.get('name') or hl)
+        tags = str(lv.get('tags') or '') if lv is not None else str(old_tags.get(hl) or '')
         uid = uid_map.get(hl, hl)
 
         if not os.path.isfile(gz_path):

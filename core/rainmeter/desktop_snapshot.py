@@ -109,7 +109,7 @@ def get_desktop_snapshot():
         return dict(_SNAPSHOT)
 
 
-def get_preview_snapshot(top_group_by=None, top_period=None, scale_24h=None, scale_top=None):
+def get_preview_snapshot(top_group_by=None, top_period=None, scale_24h=None, scale_top=None, update_snapshot=False):
     snap = get_desktop_snapshot()
     try:
         from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
@@ -123,15 +123,15 @@ def get_preview_snapshot(top_group_by=None, top_period=None, scale_24h=None, sca
     h_buckets, h_max_gb = refresh_24h_buckets_if_due(scale_24h=scale_24h)
     top_data = _compute_top10_cached(live, grp, per, scale_top=scale_top)
 
-    snap['h_max_gb'] = h_max_gb
-    snap['top_group_by'] = grp
-    snap['top_period'] = per
+    patch = {'h_max_gb': h_max_gb, 'top_group_by': grp, 'top_period': per}
     for i in range(24):
-        snap[f'h{i}'] = h_buckets[i]
-    snap.update(top_data)
+        patch[f'h{i}'] = h_buckets[i]
+    patch.update(top_data)
+    snap.update(patch)
 
-    with _LOCK:
-        _SNAPSHOT.update(snap)
+    if update_snapshot:
+        with _LOCK:
+            _SNAPSHOT.update(patch)
     return snap
 
 

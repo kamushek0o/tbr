@@ -93,8 +93,9 @@ def export_full_inventory(summaries, live, lineage_map, notes_map, fmt='json', h
 
     if fmt == 'md':
         lines = [f"# tbr PRO Inventory ({len(rows)} torrents)", "", "| Name | UID | Size | Uploaded | Ratio | Tags | Note |", "|---|---|---|---|---|---|---|"]
+        esc_md = lambda s: str(s or '').replace('|', '\\|').replace('\r', ' ').replace('\n', ' ')
         for r in rows:
-            lines.append(f"| {r['name']} | `{r['uid'][:8]}` | {r['size_fmt']} | {r['uploaded_fmt']} | {r['ratio']}x | {r['tags']} | {r['note']} |")
+            lines.append(f"| {esc_md(r['name'])} | `{r['uid'][:8]}` | {r['size_fmt']} | {r['uploaded_fmt']} | {r['ratio']}x | {esc_md(r['tags'])} | {esc_md(r['note'])} |")
         return "\n".join(lines).encode('utf-8'), 'text/markdown', 'tbr_inventory.md'
 
     buf = io.StringIO()

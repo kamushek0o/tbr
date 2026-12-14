@@ -165,19 +165,19 @@ class AutomationDB:
         with self._lock:
             try:
                 with self._get_conn() as conn:
-                    conn.execute("UPDATE rules SET enabled = 1 - enabled WHERE id = ?", (int(rule_id),))
-                    return True
+                    cur = conn.execute("UPDATE rules SET enabled = 1 - enabled WHERE id = ?", (int(rule_id),))
+                    return cur.rowcount > 0
             except Exception:
                 return False
 
     def delete_rule(self, rule_id):
-        rid = int(rule_id)
         with self._lock:
             try:
+                rid = int(rule_id)
                 with self._get_conn() as conn:
                     cleanup_deleted_rule_refs(conn, rid)
-                    conn.execute("DELETE FROM rules WHERE id = ?", (rid,))
-                    return True
+                    cur = conn.execute("DELETE FROM rules WHERE id = ?", (rid,))
+                    return cur.rowcount > 0
             except Exception:
                 return False
 

@@ -38,7 +38,7 @@ async function loadTorrents(force = false) {
     populateTorrentFilters();
     checkQbStatus();
     applySortAndRender();
-    if (document.getElementById('tab-merger').classList.contains('active') && typeof loadMergerLists === 'function') loadMergerLists();
+    if (document.getElementById('tab-merger')?.classList?.contains('active') && typeof loadMergerLists === 'function') loadMergerLists();
     fetchTrackerErrorsAsync(force);
 }
 
@@ -196,7 +196,7 @@ function selectTorrent(item, tr) {
     selectedHash = item.hash;
     document.querySelectorAll('#torrents-tbody tr').forEach(r => r.classList.remove('selected'));
     if (tr) tr.classList.add('selected');
-    document.getElementById('selected-title').textContent = `${item.name} (${item.size_fmt})`;
+    document.getElementById('selected-title').textContent = `${item.name} (${formatBytesJS(item.size)})`;
 }
 
 async function deleteSelectedTorrent() {

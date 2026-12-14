@@ -149,7 +149,7 @@ def register_security(app):
             elif any(request.path.startswith(p) for p in _VIEWER_BLOCKED_GET_PREFIXES):
                 return jsonify({'error': 'Доступ закрыт для роли Viewer'}), 403
 
-        if request.method == 'POST' and not used_bearer:
+        if request.method in ('POST', 'PUT', 'DELETE', 'PATCH') and not used_bearer:
             expected_token = session.get('csrf_token')
             sent_token = request.headers.get('X-CSRF-Token') or request.form.get('csrf_token')
             origin = request.headers.get('Origin') or request.headers.get('Referer')

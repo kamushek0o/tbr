@@ -33,6 +33,7 @@ class AppConfig:
                     pass
 
     def load(self):
+        self.config.clear()
         if os.path.exists(self.config_file):
             try:
                 self.config.read(self.config_file, encoding='utf-8')

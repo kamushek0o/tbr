@@ -96,16 +96,16 @@ def scan_inner_content_junk(limit_torrents=80):
         sp = str(info.get('save_path') or '').strip()
         if sp and os.path.normcase(os.path.abspath(cp)) == os.path.normcase(os.path.abspath(sp)):
             continue
-        scanned += 1
-        if scanned > limit_torrents:
-            break
+
+        cp_abs = os.path.abspath(cp)
+        cp_key = os.path.normcase(cp_abs)
+        if cp_key not in dir_groups and len(dir_groups) >= limit_torrents:
+            continue
 
         files = get_torrent_files(ip, port, t_hash)
         if not files:
             continue
-
-        cp_abs = os.path.abspath(cp)
-        cp_key = os.path.normcase(cp_abs)
+        scanned += 1
         grp = dir_groups.setdefault(cp_key, {'cp_abs': cp_abs, 'names': [], 'expected': set(), 'min_prog': 1.0})
         grp['names'].append(info.get('name', t_hash))
         grp['min_prog'] = min(grp['min_prog'], float(info.get('progress', 0.0) or 0.0))

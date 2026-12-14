@@ -38,14 +38,16 @@ async function loadProfilesList() {
         const row = document.createElement('div');
         row.className = 'row-between mb-8';
         row.style.cssText = 'background:var(--bg-input); padding:5px 8px; border-radius:5px;';
+        const safeNameJs = escapeHtml(String(p.name || '').replace(/\\/g, '\\\\').replace(/'/g, '\\x27'));
+        const safeTokJs = escapeHtml(String(p.api_token || '').replace(/\\/g, '\\\\').replace(/'/g, '\\x27'));
         row.innerHTML = `
-            <span><b>${escapeHtml(p.name)}</b> <span class="muted-text">(@${escapeHtml(p.login || '')})</span> <span class="badge ${p.role === 'admin' ? 'badge-up' : 'badge-pause'}">${p.role}</span></span>
+            <span><b>${escapeHtml(p.name)}</b> <span class="muted-text">(@${escapeHtml(p.login || '')})</span> <span class="badge ${p.role === 'admin' ? 'badge-up' : 'badge-pause'}">${escapeHtml(p.role)}</span></span>
             <span class="row-gap" style="gap:4px;">
-                <button class="btn btn-secondary btn-xs" title="Одноразовый инвайт" onclick="createInviteLink(${p.id}, '${escapeHtml(p.name)}')">✉️</button>
-                <button class="btn btn-secondary btn-xs" title="QR-код подключения" onclick="openQrForProfile('${escapeHtml(p.api_token || '')}', '${escapeHtml(p.name)}', '${p.role}')">📱</button>
-                <button class="btn btn-secondary btn-xs" title="Скопировать API-токен" onclick="copyTextPrompt('API-токен для ${escapeHtml(p.name)}:', '${escapeHtml(p.api_token || '')}')">📋</button>
+                <button class="btn btn-secondary btn-xs" title="Одноразовый инвайт" onclick="createInviteLink(${p.id}, '${safeNameJs}')">✉️</button>
+                <button class="btn btn-secondary btn-xs" title="QR-код подключения" onclick="openQrForProfile('${safeTokJs}', '${safeNameJs}', '${escapeHtml(p.role)}')">📱</button>
+                <button class="btn btn-secondary btn-xs" title="Скопировать API-токен" onclick="copyTextPrompt('API-токен для ${safeNameJs}:', '${safeTokJs}')">📋</button>
                 <button class="btn btn-secondary btn-xs" title="Перевыпустить API-токен" onclick="reissueApiToken(${p.id})">🔄</button>
-                <button class="btn btn-secondary btn-xs" title="Сменить пароль" onclick="changeProfilePassword(${p.id}, '${escapeHtml(p.name)}')">🔑</button>
+                <button class="btn btn-secondary btn-xs" title="Сменить пароль" onclick="changeProfilePassword(${p.id}, '${safeNameJs}')">🔑</button>
                 <button class="btn btn-danger btn-xs" title="Удалить" onclick="deleteProfile(${p.id})">🗑️</button>
             </span>
         `;

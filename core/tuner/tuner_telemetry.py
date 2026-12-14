@@ -3,7 +3,7 @@ import os
 import time
 from utils.config import cfg
 from core.ops.disk_monitor import get_monitored_disk_info
-from core.tuner.tuner_presets import APP_FRIENDLY_NAMES
+from core.tuner.tuner_procs import list_running_processes_smart  # noqa: F401
 
 try:
     import psutil
@@ -11,15 +11,6 @@ try:
 except ImportError:
     psutil = None
     HAS_PSUTIL = False
-
-_SYS_EXE_NAMES = {
-    'system', 'system idle process', 'registry', 'smss.exe', 'csrss.exe', 'wininit.exe',
-    'services.exe', 'lsass.exe', 'svchost.exe', 'fontdrvhost.exe', 'dwm.exe', 'conhost.exe',
-    'sihost.exe', 'taskhostw.exe', 'runtimebroker.exe', 'searchindexer.exe', 'searchhost.exe',
-    'dllhost.exe', 'audiodg.exe', 'spoolsv.exe', 'ctfmon.exe', 'WmiPrvSE.exe'.lower(),
-    'memory compression', 'vmmem', 'vmmemwsl', 'msedgewebview2.exe', 'crashpad_handler.exe'
-}
-_SKIP_DIR_NAMES = {'bin', 'x64', 'x86', 'win64', 'win32', 'release', 'debug', 'binaries', 'application', 'app', 'program files', 'program files (x86)'}
 
 
 def _get_windows_physical_drive(drive_letter):
@@ -29,11 +20,19 @@ def _get_windows_physical_drive(drive_letter):
     try:
         import ctypes
         from ctypes import wintypes
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        kernel32.DeviceIoControl.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        inv_h = wintypes.HANDLE(-1).value
         h_dev = kernel32.CreateFileW(f"\\\\.\\{letter}:", 0, 3, None, 3, 0, None)
-        if h_dev == -1 or h_dev == wintypes.HANDLE(-1).value:
+        if h_dev in (None, -1, inv_h):
             h_dev = kernel32.CreateFileW(f"\\\\.\\{letter}:", 0x80000000, 3, None, 3, 0, None)
-        if h_dev != -1 and h_dev != wintypes.HANDLE(-1).value:
+        if h_dev not in (None, -1, inv_h):
             class STORAGE_DEVICE_NUMBER(ctypes.Structure):
                 _fields_ = [('DeviceType', wintypes.DWORD), ('DeviceNumber', wintypes.DWORD), ('PartitionNumber', wintypes.DWORD)]
             dev_num = STORAGE_DEVICE_NUMBER()
@@ -153,7 +152,7 @@ class TelemetryCollector:
             else:
                 target_key = _get_linux_block_device(chosen_path)
 
-        if os.name == 'nt':
+        if os.name == 'nt' and chosen_path != 'ALL':
             from core.tuner.tuner_disk_win import win_disk_pdh
             pdh_busy = win_disk_pdh.read_busy(pdh_instance)
             if pdh_busy is not None:
@@ -205,15 +204,23 @@ class TelemetryCollector:
                 tot_b = max(1, vm.total)
                 ram_avail_raw = (vm.available / tot_b) * 100.0
                 ram_pure_free_raw = (getattr(vm, 'free', vm.available) / tot_b) * 100.0
-                
-                metric_mode = cfg.get('RAM_Metric_Mode', 'available').strip().lower()
-                ram_free_raw = ram_pure_free_raw if metric_mode == 'free' else ram_avail_raw
-                
                 tot_gb = round(vm.total / (1024 ** 3), 1)
                 used_gb = round(vm.used / (1024 ** 3), 1)
                 avail_gb = round(vm.available / (1024 ** 3), 1)
                 cached_b = getattr(vm, 'cached', 0) or max(0, vm.available - getattr(vm, 'free', 0))
                 cached_gb = round(cached_b / (1024 ** 3), 1)
+
+                if os.name == 'nt':
+                    from core.system.win_cache_api import get_memory_breakdown
+                    wmem = get_memory_breakdown()
+                    if wmem.get('exact_lists'):
+                        ram_pure_free_raw = float(wmem['free_pct'])
+                        ram_avail_raw = float(wmem['avail_pct'])
+                        avail_gb = round(float(wmem['avail_mb']) / 1024.0, 1)
+                        cached_gb = round(float(wmem['standby_mb']) / 1024.0, 1)
+
+                metric_mode = cfg.get('RAM_Metric_Mode', 'available').strip().lower()
+                ram_free_raw = ram_pure_free_raw if metric_mode == 'free' else ram_avail_raw
             except Exception:
                 pass
             try:
@@ -255,45 +262,6 @@ class TelemetryCollector:
             'active_up_peers': active_up_peers, 'slots_fill_pct': round(slots_fill_pct, 1),
             'max_channel_bps': int(max_chan_bps)
         }
-
-
-def _guess_friendly_name(exe_name, exe_path):
-    low = exe_name.lower()
-    if low in APP_FRIENDLY_NAMES:
-        return APP_FRIENDLY_NAMES[low]['name'], APP_FRIENDLY_NAMES[low]['icon']
-    if exe_path:
-        parts = [p for p in os.path.dirname(exe_path).replace('\\', '/').split('/') if p]
-        for folder in reversed(parts):
-            fl = folder.lower()
-            if fl not in _SKIP_DIR_NAMES and not fl.endswith(':'):
-                return folder[:32], '📦'
-    base = exe_name[:-4] if low.endswith('.exe') else exe_name
-    return base.replace('_', ' ').title()[:32], '🖥️'
-
-
-def list_running_processes_smart(include_system=False):
-    if not HAS_PSUTIL:
-        return []
-    grouped = {}
-    for p in psutil.process_iter(['name', 'exe']):
-        try:
-            nm = str(p.info.get('name') or '').strip()
-            if not nm:
-                continue
-            low = nm.lower()
-            exe_path = str(p.info.get('exe') or '').strip()
-            path_low = exe_path.lower().replace('/', '\\')
-            is_sys = (low in _SYS_EXE_NAMES) or ('\\windows\\system32\\' in path_low) or ('\\windows\\syswow64\\' in path_low) or ('\\windows\\winsxs\\' in path_low)
-            if not include_system and is_sys:
-                continue
-            if low in grouped:
-                grouped[low]['count'] += 1
-            else:
-                label, icon = _guess_friendly_name(nm, exe_path)
-                grouped[low] = {'exe': nm, 'label': label, 'icon': icon, 'is_system': is_sys, 'count': 1}
-        except Exception:
-            continue
-    return sorted(grouped.values(), key=lambda x: (x['is_system'], x['label'].lower()))
 
 
 telemetry_collector = TelemetryCollector()

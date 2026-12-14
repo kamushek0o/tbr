@@ -148,6 +148,11 @@ def api_torrents_scan_dead():
         return jsonify({'success': False, 'error': 'qBittorrent недоступен'}), 400
     res = scan_dead_torrents(ip, port)
     if res.get('success'):
+        if g.get('role') != 'admin':
+            hidden = get_hidden_hashes(get_live_torrent_info(ip, port))
+            items = [it for it in res.get('items', []) if it.get('hash', '').lower() not in hidden]
+            res['items'] = items
+            res['dead_count'] = len(items)
         for item in res.get('items', []):
             item['size_fmt'] = format_file_size(item.get('size', 0))
     return jsonify(res)

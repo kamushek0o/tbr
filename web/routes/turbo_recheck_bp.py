@@ -30,11 +30,21 @@ def api_turbo_recheck_settings():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
     d = request.get_json(silent=True) or {}
+    try:
+        raw_en = d.get('enabled')
+        en = (1 if raw_en else 0) if isinstance(raw_en, bool) else (int(raw_en) if raw_en is not None and raw_en != '' else None)
+        raw_cd = d.get('cooldown_sec')
+        cd = int(raw_cd) if raw_cd is not None and raw_cd != '' else None
+        raw_p = d.get('pause_checked_on_finish')
+        p_chk = (1 if raw_p else 0) if isinstance(raw_p, bool) else (int(raw_p) if raw_p is not None and raw_p != '' else None)
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректные числовые параметры'}), 400
+
     st = turbo_recheck_ctrl.save_settings(
-        enabled=d.get('enabled'),
+        enabled=en,
         scope_mode=d.get('scope_mode'),
-        cooldown_sec=d.get('cooldown_sec'),
-        pause_checked_on_finish=d.get('pause_checked_on_finish')
+        cooldown_sec=cd,
+        pause_checked_on_finish=p_chk
     )
     return jsonify({'success': True, 'state': st})
 

@@ -39,59 +39,43 @@ class SummaryTracker:
         now_ts = time.time()
         total_uploaded = sum(s.get('uploaded', 0) for s in summaries)
         total_size = sum(s.get('size', 0) for s in summaries)
+        max_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
+        max_physical_bps = ((max_mbps * 1_000_000) / 8.0) * 1.05
 
-        latest_snap, prev_snap, snap_1h, snap_1h_torrents, snap_24h, snap_24h_torrents = self.db.get_stats_snapshots(now_ts)
-        dt_1h = max(1, now_ts - snap_1h['timestamp']) if snap_1h else 3600
-        dt_24h = max(1, now_ts - snap_24h['timestamp']) if snap_24h else 86400
-
-        global_hour_volume, global_hour_note = 0, "ожидание замера"
-        if latest_snap:
-            elapsed_sec = now_ts - latest_snap.get('timestamp', now_ts)
-            if 300 <= elapsed_sec <= 7200:
-                global_hour_volume = int((max(0, total_uploaded - latest_snap.get('total_uploaded', total_uploaded)) / elapsed_sec) * 3600)
-                global_hour_note = f"прошло {int(elapsed_sec // 60)} мин с техлога"
-            elif elapsed_sec < 300 and prev_snap:
-                dt_prev = max(1, latest_snap['timestamp'] - prev_snap['timestamp'])
-                global_hour_volume = int((max(0, latest_snap.get('total_uploaded', 0) - prev_snap.get('total_uploaded', 0)) / dt_prev) * 3600)
-                global_hour_note = "прошлый полный час (<5м нового)"
-            elif snap_1h:
-                global_hour_volume = max(0, total_uploaded - snap_1h.get('total_uploaded', total_uploaded))
-                global_hour_note = "по снимку ~1ч назад"
-
-        if snap_24h:
-            global_day_volume = max(0, total_uploaded - snap_24h.get('total_uploaded', total_uploaded))
-        else:
-            active_times = [s.get('active_seconds', 0) for s in summaries if s.get('active_seconds', 0) > 0]
-            max_act = max(active_times) if active_times else 0
-            global_day_volume = int((total_uploaded / max_act) * 86400) if max_act > 0 else 0
-
-        if global_hour_volume == 0 and global_day_volume > 0:
-            global_hour_volume = int(global_day_volume / 24)
-            global_hour_note = "расчётное от суток"
-
-        global_hour_speed_bps = global_hour_volume / 3600.0 if global_hour_volume > 0 else 0.0
-        global_day_speed_bps = global_day_volume / 86400.0 if global_day_volume > 0 else 0.0
+        h1_map, h24_map, last_ts, last_torrents, earliest_24h = self.db.get_torrents_window_flows(now_ts, max_physical_bps)
+        dt_tail = max(1.0, now_ts - last_ts) if last_ts is not None else 0.0
         max_act_global = max((s.get('active_seconds', 1) for s in summaries), default=1)
 
         enhanced_items = []
+        global_hour_volume = 0
+        global_day_volume = 0
         for s in summaries:
             item = dict(s)
             h_id = (s.get('hash_id') or s.get('hash') or '').lower()
-            up, act, sz = s.get('uploaded', 0), s.get('active_seconds', 0), s.get('size', 0)
+            up, act, sz = int(s.get('uploaded', 0) or 0), int(s.get('active_seconds', 0) or 0), int(s.get('size', 0) or 0)
             item['ratio'] = round(up / sz, 2) if sz > 0 else 0.0
-            avg_all = (up / act) if act > 0 else 0
+            avg_all = (up / act) if act > 0 else 0.0
             item['speed_all_time'], item['speed_all_time_fmt'] = avg_all, fmt_speed(avg_all)
 
-            delta_1h = max(0, up - snap_1h_torrents[h_id]) if h_id in snap_1h_torrents else 0
-            sp_1h = (delta_1h / dt_1h) if h_id in snap_1h_torrents else 0
+            tail_1h = tail_24h = 0
+            if last_ts is not None and h_id in last_torrents:
+                td = max(0, up - last_torrents[h_id])
+                if td > 0 and (td / dt_tail) <= max_physical_bps:
+                    if dt_tail <= 14400.0:
+                        tail_1h = td if dt_tail <= 3600.0 else int(round(td * (3600.0 / dt_tail)))
+                    if dt_tail <= 86400.0:
+                        tail_24h = td
+            elif act > 0 and act <= 3600 and up > 0 and (up / max(60, act)) <= max_physical_bps:
+                tail_1h = tail_24h = up
+
+            vol_1h = h1_map.get(h_id, 0) + tail_1h
+            vol_24h = max(vol_1h, h24_map.get(h_id, 0) + tail_24h)
+            global_hour_volume += vol_1h
+            global_day_volume += vol_24h
+
+            sp_1h, sp_24h = vol_1h / 3600.0, vol_24h / 86400.0
             item['speed_1h'], item['speed_1h_fmt'] = sp_1h, fmt_speed(sp_1h)
-
-            delta_24h = max(0, up - snap_24h_torrents[h_id]) if h_id in snap_24h_torrents else 0
-            sp_24h = (delta_24h / dt_24h) if h_id in snap_24h_torrents else 0
-            item['speed_24h'], item['speed_24h_fmt'], item['delta_24h'] = sp_24h, fmt_speed(sp_24h), delta_24h
-
-            vol_1h = delta_1h if delta_1h > 0 else int(avg_all * 3600)
-            vol_24h = delta_24h if delta_24h > 0 else int(avg_all * 86400)
+            item['speed_24h'], item['speed_24h_fmt'], item['delta_24h'] = sp_24h, fmt_speed(sp_24h), vol_24h
             item['vol_hour'], item['vol_hour_fmt'] = vol_1h, f"{vol_1h / (1024 * 1024):.2f} МБ/ч"
             item['vol_day'], item['vol_day_fmt'] = vol_24h, f"{vol_24h / (1024 * 1024):.2f} МБ/день"
 
@@ -102,6 +86,16 @@ class SummaryTracker:
             item['ratio_h_day'] = (sp_24h * 3600.0 / sz) if sz > 0 else 0.0
             item['ratio_h_day_fmt'] = fmt_ratio_h(item['ratio_h_day'])
             enhanced_items.append(item)
+
+        if last_ts is None:
+            global_hour_note = "ожидание замера"
+        elif earliest_24h is not None and (now_ts - earliest_24h) < 3600:
+            global_hour_note = f"факт за {max(1, int((now_ts - earliest_24h) // 60))} мин"
+        else:
+            global_hour_note = "факт за последние 60 мин"
+
+        global_hour_speed_bps = global_hour_volume / 3600.0 if global_hour_volume > 0 else 0.0
+        global_day_speed_bps = global_day_volume / 86400.0 if global_day_volume > 0 else 0.0
 
         return {
             'total_torrents': len(summaries), 'total_size': total_size,
@@ -117,11 +111,14 @@ class SummaryTracker:
             'items': enhanced_items
         }
 
-    def get_charts_data(self, summaries, hours=24, top_n=5, top_period='1d'):
+    def get_charts_data(self, summaries, hours=24, top_n=5, top_period='1d', live=None, hidden_hashes=None):
         now_ts = time.time()
         win_hours = hours if hours in (6, 12, 24, 72, 168) else 24
         top_limit = max(1, min(25, int(top_n or 5)))
         per = top_period if top_period in ('1d', '7d', '30d', 'all') else '1d'
+        hidden = {h.lower() for h in (hidden_hashes or set())}
+        if hidden:
+            summaries = [s for s in summaries if (s.get('hash_id') or s.get('hash') or '').lower() not in hidden]
 
         rows = self.db.get_snapshots_since(now_ts - (14 * 86400))
         daily_map, prev_row = {}, None
@@ -144,8 +141,11 @@ class SummaryTracker:
         sorted_days = sorted(daily_map.keys())[-14:]
         speed_series = build_detailed_speed_series(self.db, hours=win_hours) if win_hours <= 24 else build_hourly_aggregated_speed_series(self.db, hours=win_hours)
 
-        ip, port = detect_qbittorrent_port(cfg.config)
-        live = get_live_torrent_info(ip, port) if port else {}
+        if live is None:
+            ip, port = detect_qbittorrent_port(cfg.config)
+            live = get_live_torrent_info(ip, port) if port else {}
+        if hidden:
+            live = {k: v for k, v in live.items() if k.lower() not in hidden}
         top_items, others = compute_top_n_torrents(self.db, summaries, live=live, top_n=top_limit, period=per, with_others=True)
 
         return {

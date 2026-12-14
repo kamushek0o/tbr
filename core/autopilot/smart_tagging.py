@@ -93,7 +93,7 @@ def run_smart_tagging(ip, port, live, parsed_torrents=None):
     applied = 0
     for raw_hash, info in live.items():
         cur_tags = {tg.strip().lower() for tg in str(info.get('tags', '') or '').split(',') if tg.strip()}
-        save_path = str(info.get('save_path') or '').lower()
+        save_path = str(info.get('save_path') or '').replace('\\', '/').lower()
         tr_list = [str(info.get('tracker') or '')]
         st_item = parsed.get(raw_hash.lower()) or {}
         tr_list.extend(str(x) for x in (st_item.get('trackers') or []))
@@ -105,7 +105,8 @@ def run_smart_tagging(ip, port, live, parsed_torrents=None):
             if not tgt or not pat or tgt.lower() in cur_tags:
                 continue
 
-            matched = (pat in trackers_blob) if r.get('match_field') == 'tracker' else (pat in save_path)
+            pat_cmp = pat if r.get('match_field') == 'tracker' else pat.replace('\\', '/')
+            matched = (pat_cmp in trackers_blob) if r.get('match_field') == 'tracker' else (pat_cmp in save_path)
             if matched and add_torrent_tags(ip, port, raw_hash, tgt):
                 cur_tags.add(tgt.lower())
                 applied += 1

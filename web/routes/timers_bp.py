@@ -1,4 +1,5 @@
 # web/routes/timers_bp.py
+import math
 from flask import Blueprint, request, jsonify, g
 from utils.config import cfg
 from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
@@ -62,8 +63,9 @@ def api_snooze_start():
     if g.get('role') != 'admin':
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
     data = request.get_json(silent=True) or {}
+    raw_mins = data.get('minutes')
     try:
-        mins = int(data.get('minutes') or 30)
+        mins = int(30 if raw_mins is None or raw_mins == '' else raw_mins)
         if not (1 <= mins <= 1440):
             raise ValueError
     except (ValueError, TypeError):
@@ -99,6 +101,8 @@ def api_expirations_set():
     try:
         hours = float(data.get('hours') or 0)
         target_bytes = int(data.get('target_uploaded_bytes') or 0)
+        if not math.isfinite(hours):
+            raise ValueError
     except (ValueError, TypeError):
         return jsonify({'success': False, 'error': 'Некорректные числовые значения'}), 400
     delete_files = bool(data.get('delete_files', False))
@@ -139,6 +143,8 @@ def api_targets_set():
     try:
         tr = float(data.get('target_ratio') or 0)
         tb = int(data.get('target_bytes') or 0)
+        if not math.isfinite(tr):
+            raise ValueError
     except (ValueError, TypeError):
         return jsonify({'success': False, 'error': 'Некорректные числовые значения'}), 400
     ok, msg = set_target(h, target_ratio=tr, target_bytes=tb, actor=_actor())
@@ -210,9 +216,11 @@ def api_notifications_schedule():
     data = request.get_json(silent=True) or {}
     dnd, dig = data.get('dnd') or {}, data.get('digest') or {}
 
+    raw_hour = dig.get('hour')
+    raw_wd = dig.get('weekday')
     try:
-        dig_hour = max(0, min(23, int(dig.get('hour', 21) or 21)))
-        dig_wd = max(0, min(6, int(dig.get('weekday', 6) or 6)))
+        dig_hour = max(0, min(23, int(21 if raw_hour is None or raw_hour == '' else raw_hour)))
+        dig_wd = max(0, min(6, int(6 if raw_wd is None or raw_wd == '' else raw_wd)))
     except (ValueError, TypeError):
         return jsonify({'success': False, 'error': 'Некорректное расписание дайджеста'}), 400
 

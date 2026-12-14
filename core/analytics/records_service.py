@@ -33,23 +33,18 @@ _ensure_records_table()
 
 def get_heatmap_365(db):
     since_ts = time.time() - (365 * 86400)
-    day_bytes = {}
-    with db._lock:
-        try:
-            with db._get_connection() as conn:
-                rows = conn.execute("""
-                    WITH diffs AS (
-                        SELECT substr(datetime, 1, 10) AS day,
-                               MAX(0, total_uploaded - LAG(total_uploaded, 1, total_uploaded) OVER (ORDER BY timestamp ASC)) AS delta
-                        FROM snapshots
-                        WHERE COALESCE(ignore_in_stats, 0) = 0 AND timestamp >= ? AND length(datetime) >= 10
-                    )
-                    SELECT day, SUM(delta) AS up_bytes FROM diffs GROUP BY day ORDER BY day ASC
-                """, (since_ts,)).fetchall()
-                for r in rows:
-                    day_bytes[r['day']] = int(r['up_bytes'] or 0)
-        except Exception:
-            pass
+    max_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
+    max_physical_bps = ((max_mbps * 1_000_000) / 8.0) * 1.05
+    day_bytes, prev = {}, None
+    for r in db.get_snapshots_since(since_ts):
+        if prev is not None:
+            dt = float(r['timestamp']) - float(prev['timestamp'])
+            d = max(0, int(r['total_uploaded']) - int(prev['total_uploaded']))
+            if dt >= MIN_DELTA_SEC and d > 0 and (d / dt) <= max_physical_bps:
+                dk = str(r.get('datetime') or '')[:10]
+                if len(dk) == 10:
+                    day_bytes[dk] = day_bytes.get(dk, 0) + d
+        prev = r
 
     today = datetime.date.today()
     cells, max_val = [], max(day_bytes.values(), default=0)
@@ -144,6 +139,27 @@ def get_records_and_comparisons(db, heatmap_cells=None, force_recalc=False):
             peak_bps = float(saved['peak_speed_bps'] or 0.0)
             peak_date = str(saved['peak_speed_date'] or '—')
             peak_snap_id = saved['peak_snapshot_id']
+            upd_at = float(saved['updated_at'] or 0.0)
+            fresh = db.get_snapshots_since(max(0.0, upd_at - 7200))
+            prev_f, beat = None, False
+            for r in fresh:
+                if prev_f is not None:
+                    dt = float(r['timestamp']) - float(prev_f['timestamp'])
+                    d = max(0, int(r['total_uploaded']) - int(prev_f['total_uploaded']))
+                    if dt >= MIN_DELTA_SEC and d > 0:
+                        bps = d / dt
+                        if bps <= max_physical_bps and bps > peak_bps:
+                            peak_bps, peak_snap_id, beat = bps, r.get('id'), True
+                            dt_raw = str(r.get('datetime') or '').replace('|', '').strip()
+                            peak_date = dt_raw[:16] if dt_raw else '—'
+                prev_f = r
+            if beat:
+                with app_state_db._lock:
+                    try:
+                        with app_state_db._get_conn() as conn:
+                            conn.execute("INSERT OR REPLACE INTO records_state (id, peak_speed_bps, peak_speed_date, peak_snapshot_id, updated_at) VALUES (1, ?, ?, ?, ?)", (peak_bps, peak_date, peak_snap_id, now_ts))
+                    except Exception:
+                        pass
         else:
             peak_bps, peak_date, peak_snap_id = _recompute_and_save_peak(db)
 
@@ -151,6 +167,12 @@ def get_records_and_comparisons(db, heatmap_cells=None, force_recalc=False):
     best_cell = max(cells, key=lambda c: c['bytes'], default=None)
 
     return {
+        'today_bytes': today_b,
+        'yesterday_bytes': yest_b if (min_ts and min_ts <= yest_start + 3600) else None,
+        'this_week_bytes': this_w_b,
+        'prev_week_bytes': prev_w_b if (min_ts and min_ts <= prev_week_start + 3600) else None,
+        'peak_speed_bps': peak_bps,
+        'best_day_bytes': best_cell['bytes'] if (best_cell and best_cell['bytes'] > 0) else 0,
         'today_fmt': format_file_size(today_b),
         'yesterday_fmt': format_file_size(yest_b) if (min_ts and min_ts <= yest_start + 3600) else '—',
         'day_pct': day_pct,
@@ -180,7 +202,8 @@ def detect_isp_throttling(db, ip, port):
         return {'throttled': False}
     avg_mbs = sum(top_slice) / len(top_slice)
     avg_mbps = (avg_mbs * 1024 * 1024 * 8) / 1_000_000.0
+    max_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
     for tier in _ISP_TIERS_MBPS:
-        if abs(avg_mbps - tier) / tier <= 0.12:
+        if abs(avg_mbps - tier) / tier <= 0.12 and abs(tier - max_mbps) / max_mbps > 0.12:
             return {'throttled': True, 'tier_mbps': tier, 'plateau_mbs': round(avg_mbs, 2)}
     return {'throttled': False}

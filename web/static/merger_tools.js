@@ -76,8 +76,8 @@ async function loadSmartMatchCandidates() {
             row.innerHTML = `
                 <div style="min-width:0; flex:1;">
                     <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                        <b>${escapeHtml(c.old_name)}</b> <span class="muted-text">(${escapeHtml(c.old_up_fmt)})</span>
-                        → <b>${escapeHtml(c.new_name)}</b> <span class="muted-text">(${escapeHtml(c.new_up_fmt)})</span>
+                        <b>${escapeHtml(c.old_name)}</b> <span class="muted-text">(${escapeHtml(formatBytesJS(c.old_up_bytes || 0))})</span>
+                        → <b>${escapeHtml(c.new_name)}</b> <span class="muted-text">(${escapeHtml(formatBytesJS(c.new_up_bytes || 0))})</span>
                         <span class="accent-txt" style="font-weight:700;">[Σ ${formatBytesJS(sumBytes)}]</span>
                     </div>
                     <div class="lbl-xs muted-text">${escapeHtml(c.reason)}</div>

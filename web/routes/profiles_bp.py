@@ -10,6 +10,11 @@ from web.security import get_client_ip
 profiles_bp = Blueprint('profiles_bp', __name__)
 
 
+def _json_dict():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
 @profiles_bp.route('/api/me')
 def api_me():
     prof = g.get('profile')
@@ -28,8 +33,8 @@ def api_auth_exchange():
     if not sessions_mgr.check_rate_limit(ip, bucket='login'):
         return jsonify({'success': False, 'error': 'Слишком много попыток. Подождите 10 минут.'}), 429
 
-    data = request.get_json(silent=True) or {}
-    login = str(data.get('login', '')).strip()
+    data = _json_dict()
+    login = str(data.get('login') or '').strip()
     password = str(data.get('password', '')).strip()
     prof = profiles_db.authenticate_login(login, password)
     if not prof:
@@ -70,7 +75,7 @@ def api_sessions_revoke_others():
 def api_sessions_revoke_one():
     if g.get('role') != 'admin':
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    sid = str((request.get_json(silent=True) or {}).get('sid', '')).strip()
+    sid = str(_json_dict().get('sid') or '').strip()
     if not sid:
         return jsonify({'success': False, 'error': 'Не указан SID'}), 400
     return jsonify({'success': sessions_mgr.revoke_session(sid)})
@@ -82,7 +87,7 @@ def api_profile_ui():
     pid = prof['id'] if prof else 0
     if request.method == 'GET':
         return jsonify({'ui_settings': profiles_db.get_ui_settings(pid)})
-    data = request.get_json(silent=True) or {}
+    data = _json_dict()
     return jsonify({'success': True, 'ui_settings': profiles_db.save_ui_settings(pid, data)})
 
 
@@ -91,7 +96,7 @@ def api_self_password():
     prof = g.get('profile')
     if not prof:
         return jsonify({'success': False, 'error': 'Не авторизован'}), 401
-    new_pwd = str((request.get_json(silent=True) or {}).get('password', '')).strip()
+    new_pwd = str(_json_dict().get('password') or '').strip()
     _, err = profiles_db.change_password(prof['id'], new_password=new_pwd)
     if err:
         return jsonify({'success': False, 'error': err}), 400
@@ -116,7 +121,7 @@ def api_profiles_list():
 def api_profiles_create():
     if g.get('role') != 'admin':
         return jsonify({'error': 'Только для Admin'}), 403
-    data = request.get_json(silent=True) or {}
+    data = _json_dict()
     pid, raw_pwd, api_tok, err = profiles_db.create_profile(
         data.get('name', ''), data.get('role', 'viewer'),
         login=data.get('login', ''), password=data.get('password', '')
@@ -130,7 +135,7 @@ def api_profiles_create():
 def api_profiles_change_password():
     if g.get('role') != 'admin':
         return jsonify({'error': 'Только для Admin'}), 403
-    data = request.get_json(silent=True) or {}
+    data = _json_dict()
     pid = data.get('id')
     if not pid:
         return jsonify({'success': False, 'error': 'Не указан ID'}), 400
@@ -144,7 +149,7 @@ def api_profiles_change_password():
 def api_profiles_invite():
     if g.get('role') != 'admin':
         return jsonify({'error': 'Только для Admin'}), 403
-    pid = (request.get_json(silent=True) or {}).get('id')
+    pid = _json_dict().get('id')
     if not pid:
         return jsonify({'success': False, 'error': 'Не указан ID'}), 400
     inv = profiles_db.create_invite(pid)
@@ -157,7 +162,7 @@ def api_profiles_invite():
 def api_profiles_reissue_api():
     if g.get('role') != 'admin':
         return jsonify({'error': 'Только для Admin'}), 403
-    pid = (request.get_json(silent=True) or {}).get('id')
+    pid = _json_dict().get('id')
     if not pid:
         return jsonify({'success': False, 'error': 'Не указан ID'}), 400
     tok = profiles_db.reissue_api_token(pid)
@@ -170,7 +175,7 @@ def api_profiles_reissue_api():
 def api_profiles_delete():
     if g.get('role') != 'admin':
         return jsonify({'error': 'Только для Admin'}), 403
-    pid = (request.get_json(silent=True) or {}).get('id')
+    pid = _json_dict().get('id')
     if not pid:
         return jsonify({'success': False, 'error': 'Не указан ID'}), 400
     ok, msg = profiles_db.delete_profile(pid)

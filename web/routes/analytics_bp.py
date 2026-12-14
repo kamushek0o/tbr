@@ -2,6 +2,7 @@
 import os
 import io
 import csv
+import math
 import time
 import datetime
 import urllib.parse
@@ -11,6 +12,7 @@ from utils.config import cfg
 from utils.helpers import sanitize_csv_cell, format_file_size, LOG_FOLDER
 from core.qb.torrent_parser import get_global_torrent_summaries, get_live_merged_summaries
 from core.analytics.summary_tracker import summary_tracker
+from core.analytics.forecast_time import calculate_target_time_forecast
 from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
 from core.auth.private_vault import get_hidden_hashes, filter_summary_stats_for_role
 from core.ops.torrent_targets import list_targets
@@ -110,17 +112,19 @@ def api_analytics_charts():
 
     summaries = get_global_torrent_summaries()
     live = _get_live_dict()
+    hidden = set()
     if g.get('role') != 'admin':
         hidden = get_hidden_hashes(live)
         if hidden:
             summaries = [s for s in summaries if (s.get('hash_id') or s.get('hash') or '').lower() not in hidden]
+            live = {k: v for k, v in live.items() if k.lower() not in hidden}
 
     if chart == 'top5':
         per = top_period if top_period in ('1d', '7d', '30d', 'all') else '1d'
         top_items, others = compute_top_n_torrents(summary_tracker.db, summaries, live=live, top_n=top_n, period=per, with_others=True)
         return jsonify({'top5': {'n': top_n, 'period': per, 'labels': [x['short_name'] for x in top_items], 'full_labels': [x['full_name'] for x in top_items], 'values': [x['gb'] for x in top_items], 'others': others}})
 
-    return jsonify(summary_tracker.get_charts_data(summaries, hours=hours, top_n=top_n, top_period=top_period))
+    return jsonify(summary_tracker.get_charts_data(summaries, hours=hours, top_n=top_n, top_period=top_period, live=live, hidden_hashes=hidden))
 
 
 @analytics_bp.route('/api/smart_calc', methods=['POST'])
@@ -128,15 +132,48 @@ def api_smart_calc():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({'success': False, 'error': 'Неверный формат JSON'}), 400
+    summaries = get_live_merged_summaries()
+    t_type, t_hash = str(data.get('target_type', 'torrent')), str(data.get('hash', ''))
+    if g.get('role') != 'admin':
+        hidden = get_hidden_hashes(_get_live_dict())
+        if hidden:
+            if t_type != 'all' and t_hash.lower() in hidden:
+                return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+            summaries = [s for s in summaries if (s.get('hash_id') or s.get('hash') or '').lower() not in hidden]
     return jsonify(summary_tracker.calculate_smart_forecast(
-        str(data.get('target_type', 'torrent')), str(data.get('hash', '')),
-        str(data.get('target', ''))[:64], str(data.get('speed', ''))[:64], get_live_merged_summaries()
+        t_type, t_hash, str(data.get('target', ''))[:64], str(data.get('speed', ''))[:64], summaries
     ))
+
+
+@analytics_bp.route('/api/smart_calc/target_time', methods=['POST'])
+def api_smart_calc_target_time():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'Неверный формат JSON'}), 400
+    try:
+        target_ts = float(data.get('target_timestamp'))
+        if not math.isfinite(target_ts):
+            raise ValueError()
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректное целевое время'}), 400
+    summaries = get_live_merged_summaries()
+    live = _get_live_dict()
+    t_type, t_hash = str(data.get('target_type', 'all')), str(data.get('hash', ''))
+    if g.get('role') != 'admin':
+        hidden = get_hidden_hashes(live)
+        if hidden:
+            if t_type != 'all' and t_hash.lower() in hidden:
+                return jsonify({'success': False, 'error': 'Доступ запрещён'}), 403
+            summaries = [s for s in summaries if (s.get('hash_id') or s.get('hash') or '').lower() not in hidden]
+            live = {k: v for k, v in live.items() if k.lower() not in hidden}
+    return jsonify(calculate_target_time_forecast(summary_tracker.db, target_ts, t_type, t_hash, str(data.get('speed', ''))[:64], summaries, live))
 
 
 @analytics_bp.route('/api/smart_calc/export', methods=['POST'])
 def api_smart_calc_export():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'Неверный формат JSON'}), 400
     forecast_data = data.get('forecast_data')
     rows = forecast_data.get('forecast_rows') if isinstance(forecast_data, dict) else None
     if not isinstance(rows, list) or len(rows) > 100 or not all(isinstance(r, dict) for r in rows):
@@ -157,7 +194,8 @@ def api_export_csv():
         items = req_data.get('items') if isinstance(req_data, dict) else None
         if not isinstance(items, list) or len(items) > 5000 or not all(isinstance(x, dict) for x in items):
             return jsonify({'error': 'Некорректный список или превышен лимит 5000 строк'}), 400
-        summary_tracker.save_manual_csv(items)
+        if role == 'admin':
+            summary_tracker.save_manual_csv(items)
     else:
         stats = summary_tracker.get_stats(get_live_merged_summaries())
         if role != 'admin':
@@ -226,7 +264,9 @@ def api_logs_by_day():
 def api_logs_snapshot_ignore():
     if g.get('role') != 'admin':
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'Неверный формат JSON'}), 400
     try:
         snap_id = int(data.get('id'))
     except (ValueError, TypeError):

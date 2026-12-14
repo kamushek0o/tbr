@@ -3,8 +3,8 @@ let _rmLastInstallerPath = '';
 let _rmLiveSnap = null;
 let _rmFontsCatalog = [];
 let _rmPresetsList = [];
-let _rmPrevFetchTimer = null;
-let _rmPrevKey = '';
+let _rmPrevFetchTimer = null, _rmPrevKey = '', _rmLoadedMeta = {};
+const _rmHexRgb = (h, fb) => { const m = String(h || '').trim().match(/^#?([0-9a-f]{6})$/i); return m ? { r: parseInt(m[1].slice(0, 2), 16), g: parseInt(m[1].slice(2, 4), 16), b: parseInt(m[1].slice(4, 6), 16) } : fb; };
 
 const RM_BLOCK_META = {
     header: '👑 Заголовок и статус qB',
@@ -95,6 +95,7 @@ function _applyRmCfgToForm(c) {
     sv('rm-bdr-color', c.border_color || '#FFFFFF'); sv('rm-bdr-width', c.border_width ?? 1);
     sv('rm-poll-sec', c.poll_sec ?? 2); sv('rm-server-url', c.server_url || '');
 
+    _rmLoadedMeta = { layout: c.layout || 'radar', border_opacity: c.border_opacity ?? 18, graph_mode: c.graph_mode || 'up_dl', show_speed: c.show_speed !== false, show_qb_status: c.show_qb_status !== false, show_tuner: c.show_tuner !== false };
     _rmPrevKey = `${c.top_period || 'all'}_${c.top_group_by || 'torrents'}_${c.scale_24h || 'lin'}_${c.scale_top || 'lin'}`;
     _renderBlockOrderUi(c.block_order || ['header', 'speed_hist', 'bars_24h', 'gauges', 'tuner', 'top_n']);
     onRmCfgChange();
@@ -125,30 +126,32 @@ function moveRmBlock(bId, delta) {
 
 function _collectRmCfg() {
     const gv = id => document.getElementById(id)?.value, gc = id => Boolean(document.getElementById(id)?.checked);
+    const gi = (id, def) => { const n = parseInt(gv(id), 10); return Number.isFinite(n) ? n : def; };
     const order = [...document.querySelectorAll('#rm-blocks-order-list [data-block]')].map(el => el.dataset.block);
     return {
-        columns: parseInt(gv('rm-columns')) || 1, skin_width: parseInt(gv('rm-width')) || 350, font_name: gv('rm-font') || 'Segoe UI',
-        font_title_size: parseInt(gv('rm-fs-title')) || 12, font_val_size: parseInt(gv('rm-fs-val')) || 11, font_small_size: parseInt(gv('rm-fs-small')) || 9,
-        bg_gradient: gc('rm-bg-grad-en'), bg_angle: parseInt(gv('rm-bg-angle')) || 180,
+        layout: _rmLoadedMeta.layout || 'radar', graph_mode: _rmLoadedMeta.graph_mode || 'up_dl',
+        show_speed: _rmLoadedMeta.show_speed ?? true, show_qb_status: _rmLoadedMeta.show_qb_status ?? true, show_tuner: _rmLoadedMeta.show_tuner ?? true,
+        columns: gi('rm-columns', 1), skin_width: gi('rm-width', 350), font_name: gv('rm-font') || 'Segoe UI',
+        font_title_size: gi('rm-fs-title', 12), font_val_size: gi('rm-fs-val', 11), font_small_size: gi('rm-fs-small', 9),
+        bg_gradient: gc('rm-bg-grad-en'), bg_angle: gi('rm-bg-angle', 180),
         bg_color: gv('rm-bg-color') || '#1A1A20', bg_color2: gv('rm-bg-color2') || '#0D0D12',
         text_color: gv('rm-txt-color') || '#FFFFFF', accent_color: gv('rm-acc-color') || '#2ECC71',
-        bg_opacity: parseInt(gv('rm-opacity')) || 88, frosted_glass: gc('rm-frosted'),
-        speed_unit: gv('rm-speed-unit') || 'mib', speed_precision: parseInt(gv('rm-speed-prec')) ?? 2,
-        graph_height: parseInt(gv('rm-graph-h')) || 56, graph_up_color: gv('rm-graph-up-col') || '#2ECC71',
-        graph_dl_color: gv('rm-graph-dl-col') || '#3498DB', graph_opacity: parseInt(gv('rm-graph-op')) || 75,
-        graph_grid: gc('rm-graph-grid'), show_speed: true, show_graph: gc('rm-show-graph'),
+        bg_opacity: gi('rm-opacity', 88), frosted_glass: gc('rm-frosted'),
+        speed_unit: gv('rm-speed-unit') || 'mib', speed_precision: gi('rm-speed-prec', 2),
+        graph_height: gi('rm-graph-h', 56), graph_up_color: gv('rm-graph-up-col') || '#2ECC71',
+        graph_dl_color: gv('rm-graph-dl-col') || '#3498DB', graph_opacity: gi('rm-graph-op', 75),
+        graph_grid: gc('rm-graph-grid'), show_graph: gc('rm-show-graph'),
         show_24h_bars: gc('rm-show-24h'), scale_24h: gv('rm-scale-24h') || 'lin',
-        graph_24h_height: parseInt(gv('rm-24h-h')) || 40, graph_24h_color: gv('rm-24h-col') || '#9B59B6',
-        show_channel_bar: gc('rm-show-chan'), show_disk: gc('rm-show-disk'), bar_thickness: parseInt(gv('rm-bar-th')) || 5,
+        graph_24h_height: gi('rm-24h-h', 40), graph_24h_color: gv('rm-24h-col') || '#9B59B6',
+        show_channel_bar: gc('rm-show-chan'), show_disk: gc('rm-show-disk'), bar_thickness: gi('rm-bar-th', 5),
         channel_bar_color: gv('rm-chan-col') || '#2ECC71', disk_bar_color: gv('rm-disk-col') || '#E67E22',
-        show_qb_status: true, show_tuner: true, show_top5: gc('rm-show-top5'),
-        scale_top: gv('rm-scale-top') || 'lin', top_n: parseInt(gv('rm-top-n')) || 5,
+        show_top5: gc('rm-show-top5'), scale_top: gv('rm-scale-top') || 'lin', top_n: gi('rm-top-n', 5),
         top_group_by: gv('rm-top-group') || 'torrents', top_period: gv('rm-top-period') || 'all',
-        top_bar_color: gv('rm-top-col') || '#F39C12', top_bar_thickness: parseInt(gv('rm-top-th')) || 3, show_other: gc('rm-show-other'),
+        top_bar_color: gv('rm-top-col') || '#F39C12', top_bar_thickness: gi('rm-top-th', 3), show_other: gc('rm-show-other'),
         block_order: order.length ? order : ['header', 'speed_hist', 'bars_24h', 'gauges', 'tuner', 'top_n'],
-        border_radius: parseInt(gv('rm-radius')) || 12, padding: parseInt(gv('rm-padding')) || 12,
-        border_color: gv('rm-bdr-color') || '#FFFFFF', border_width: parseInt(gv('rm-bdr-width')) || 1,
-        border_opacity: 18, poll_sec: parseInt(gv('rm-poll-sec')) || 2, server_url: (gv('rm-server-url') || '').trim()
+        border_radius: gi('rm-radius', 12), padding: gi('rm-padding', 12),
+        border_color: gv('rm-bdr-color') || '#FFFFFF', border_width: gi('rm-bdr-width', 1),
+        border_opacity: _rmLoadedMeta.border_opacity ?? 18, poll_sec: gi('rm-poll-sec', 2), server_url: (gv('rm-server-url') || '').trim()
     };
 }
 
@@ -217,67 +220,68 @@ function renderRainmeterPreview() {
     box.style.width = `${c.skin_width}px`; box.style.padding = `${c.padding}px`; box.style.borderRadius = `${c.border_radius}px`;
     box.style.color = c.text_color; box.style.fontFamily = `'${c.font_name}', sans-serif`;
     box.style.backdropFilter = c.frosted_glass ? 'blur(14px) saturate(140%)' : 'none';
-    box.style.border = `${c.border_width}px solid rgba(255,255,255,${(c.border_opacity / 100).toFixed(2)})`;
-    const op = (c.bg_opacity / 100).toFixed(2);
-    if (c.bg_gradient) box.style.background = `linear-gradient(${c.bg_angle}deg, ${c.bg_color} ${op * 100}%, ${c.bg_color2} ${op * 100}%)`;
-    else { const rgb = typeof hexToRgb === 'function' ? hexToRgb(c.bg_color) : { r: 26, g: 26, b: 32 }; box.style.background = `rgba(${rgb.r},${rgb.g},${rgb.b},${op})`; }
+    const bRgb = _rmHexRgb(c.border_color, { r: 255, g: 255, b: 255 }), op = (c.bg_opacity / 100).toFixed(2);
+    box.style.border = `${c.border_width}px solid rgba(${bRgb.r},${bRgb.g},${bRgb.b},${(c.border_opacity / 100).toFixed(2)})`;
+    const rgb1 = _rmHexRgb(c.bg_color, { r: 26, g: 26, b: 32 }), rgb2 = _rmHexRgb(c.bg_color2, { r: 13, g: 13, b: 18 });
+    box.style.background = c.bg_gradient ? `linear-gradient(${c.bg_angle}deg, rgba(${rgb1.r},${rgb1.g},${rgb1.b},${op}) 0%, rgba(${rgb2.r},${rgb2.g},${rgb2.b},${op}) 100%)` : `rgba(${rgb1.r},${rgb1.g},${rgb1.b},${op})`;
 
-    const grpLbl = { trackers: 'по трекерам', tags: 'по тегам' }[c.top_group_by] || 'по раздачам';
-    const perLbl = { '1d': 'за день', '7d': 'за 7д', '30d': 'за 30д' }[c.top_period] || 'всего';
+    const clampPct = v => Math.min(100, Math.max(0, Number(v) || 0)), gh = c.graph_height;
+    const gridSvg = c.graph_grid ? [0.25, 0.5, 0.75].map(k => `<line x1="0" y1="${gh * k}" x2="260" y2="${gh * k}" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>`).join('') : '';
+    const grpLbl = { trackers: 'по трекерам', tags: 'по тегам' }[c.top_group_by] || 'по раздачам', perLbl = { '1d': 'за день', '7d': 'за 7д', '30d': 'за 30д' }[c.top_period] || 'всего';
     const blocks = {
         header: `<div class="row-between" style="margin-bottom:8px;"><b style="color:${c.accent_color}; font-size:${c.font_title_size}px;">⚡ tbr PRO</b><span style="font-size:${c.font_small_size}px; opacity:0.75;">🟢 OK</span></div>`,
-        speed_hist: `<div style="margin-bottom:8px;"><div class="row-between" style="margin-bottom:5px;"><b style="color:${c.graph_up_color}; font-size:${c.font_val_size}px;">UP: ${upVal} ${unitLbl}</b><span style="color:${c.graph_dl_color}; font-size:${c.font_val_size}px;">DL: ${dlVal} ${unitLbl}</span></div>` + (c.show_graph ? `<svg viewBox="0 0 260 ${c.graph_height}" preserveAspectRatio="none" style="width:100%; height:${c.graph_height}px; background:rgba(0,0,0,0.3); border-radius:4px;"><polygon points="0,${c.graph_height} 35,38 70,25 105,32 140,12 175,20 210,10 260,16 260,${c.graph_height}" fill="${c.graph_up_color}" fill-opacity="${(c.graph_opacity / 100).toFixed(2)}"/><polyline fill="none" stroke="${c.graph_up_color}" stroke-width="2" points="0,${c.graph_height * 0.7} 35,38 70,25 105,32 140,12 175,20 210,10 260,16"/></svg>` : '') + `</div>`,
-        bars_24h: c.show_24h_bars ? `<div style="margin-bottom:8px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:4px;">Отдача за 24ч (${c.scale_24h})</div><div style="display:flex; gap:2px; height:${c.graph_24h_height}px;">${Array.from({ length: 24 }, (_, i) => `<div style="flex:1; height:100%; display:flex; align-items:flex-end; background:rgba(255,255,255,0.06);"><div style="width:100%; height:${Math.max(4, s[`h${i}`] ?? (20 + (i * 17) % 75))}%; background:${c.graph_24h_color};"></div></div>`).join('')}</div></div>` : '',
-        gauges: `<div style="margin-bottom:8px;">` + (c.show_channel_bar ? `<div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:3px;">Канал: ${s.channel_pct}%</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin-bottom:7px;"><div style="height:100%; width:${s.channel_pct}%; background:${c.channel_bar_color};"></div></div>` : '') + (c.show_disk ? `<div style="font-size:${c.font_small_size}px; color:${c.disk_bar_color}; margin-bottom:3px;">Диск ${escapeHtml(s.disk_path)} ${s.disk_free_gb} GiB (${s.disk_used_pct}%)</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin-bottom:7px;"><div style="height:100%; width:${s.disk_used_pct}%; background:${c.disk_bar_color};"></div></div>` : '') + `</div>`,
+        speed_hist: `<div style="margin-bottom:8px;"><div class="row-between" style="margin-bottom:5px;"><b style="color:${c.graph_up_color}; font-size:${c.font_val_size}px;">UP: ${upVal} ${unitLbl}</b><span style="color:${c.graph_dl_color}; font-size:${c.font_val_size}px;">DL: ${dlVal} ${unitLbl}</span></div>` + (c.show_graph ? `<svg viewBox="0 0 260 ${gh}" preserveAspectRatio="none" style="width:100%; height:${gh}px; background:rgba(0,0,0,0.3); border-radius:4px;">${gridSvg}<polygon points="0,${gh} 35,${gh * 0.68} 70,${gh * 0.45} 105,${gh * 0.57} 140,${gh * 0.22} 175,${gh * 0.36} 210,${gh * 0.18} 260,${gh * 0.28} 260,${gh}" fill="${c.graph_up_color}" fill-opacity="${(c.graph_opacity / 100).toFixed(2)}"/><polyline fill="none" stroke="${c.graph_dl_color}" stroke-width="1.5" opacity="0.85" points="0,${gh * 0.88} 70,${gh * 0.78} 140,${gh * 0.82} 210,${gh * 0.70} 260,${gh * 0.76}"/><polyline fill="none" stroke="${c.graph_up_color}" stroke-width="2" points="0,${gh * 0.7} 35,${gh * 0.68} 70,${gh * 0.45} 105,${gh * 0.57} 140,${gh * 0.22} 175,${gh * 0.36} 210,${gh * 0.18} 260,${gh * 0.28}"/></svg>` : '') + `</div>`,
+        bars_24h: c.show_24h_bars ? `<div style="margin-bottom:8px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:4px;">Отдача за 24ч (${c.scale_24h})</div><div style="display:flex; gap:2px; height:${c.graph_24h_height}px;">${Array.from({ length: 24 }, (_, i) => `<div style="flex:1; height:100%; display:flex; align-items:flex-end; background:rgba(255,255,255,0.06);"><div style="width:100%; height:${Math.max(4, clampPct(s[`h${i}`] ?? (20 + (i * 17) % 75)))}%; background:${c.graph_24h_color};"></div></div>`).join('')}</div></div>` : '',
+        gauges: `<div style="margin-bottom:8px;">` + (c.show_channel_bar ? `<div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:3px;">Канал: ${s.channel_pct}%</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin-bottom:7px;"><div style="height:100%; width:${clampPct(s.channel_pct)}%; background:${c.channel_bar_color};"></div></div>` : '') + (c.show_disk ? `<div style="font-size:${c.font_small_size}px; color:${c.disk_bar_color}; margin-bottom:3px;">Диск ${escapeHtml(s.disk_path)} ${s.disk_free_gb} GiB (${s.disk_used_pct}%)</div><div style="height:${c.bar_thickness}px; background:rgba(255,255,255,0.15); border-radius:2px; margin-bottom:7px;"><div style="height:100%; width:${clampPct(s.disk_used_pct)}%; background:${c.disk_bar_color};"></div></div>` : '') + `</div>`,
         tuner: `<div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:8px;">Тюнер: ${escapeHtml(s.tuner_mode_name)} (${s.tuner_slots} слотов)</div>`,
-        top_n: c.show_top5 ? `<div style="margin-bottom:6px;"><div style="font-size:${c.font_small_size}px; color:${c.accent_color}; font-weight:700; margin-bottom:6px;">Топ-${c.top_n} (${grpLbl}, ${perLbl} ${s.top_total_gb ?? 0} GiB)</div>` + Array.from({ length: c.top_n }, (_, i) => { const idx = i + 1, nm = s[`top${idx}_name`] || '-', gb = s[`top${idx}_gb`] || 0, pct = s[`top${idx}_pct`] || 0, norm = s[`top${idx}_norm`] || pct; return `<div style="margin-bottom:7px;"><div style="font-size:${c.font_small_size}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:2px;">${idx}. ${escapeHtml(nm)} — ${gb}G (${pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); border-radius:1px;"><div style="height:100%; width:${norm}%; background:${c.top_bar_color};"></div></div></div>`; }).join('') + (c.show_other ? `<div style="margin-top:4px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:2px;">Остальные — ${s.other_gb}G (${s.other_pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); border-radius:1px;"><div style="height:100%; width:${s.other_norm || 30}%; background:#95a5a6;"></div></div></div>` : '') + `</div>` : ''
+        top_n: c.show_top5 ? `<div style="margin-bottom:6px;"><div style="font-size:${c.font_small_size}px; color:${c.accent_color}; font-weight:700; margin-bottom:6px;">Топ-${c.top_n} (${grpLbl}, ${perLbl} ${s.top_total_gb ?? 0} GiB)</div>` + Array.from({ length: c.top_n }, (_, i) => { const idx = i + 1, nm = s[`top${idx}_name`] || '-', gb = s[`top${idx}_gb`] ?? 0, pct = s[`top${idx}_pct`] ?? 0, norm = clampPct(s[`top${idx}_norm`] ?? pct); return `<div style="margin-bottom:7px;"><div style="font-size:${c.font_small_size}px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:2px;">${idx}. ${escapeHtml(nm)} — ${gb}G (${pct}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); border-radius:1px;"><div style="height:100%; width:${norm}%; background:${c.top_bar_color};"></div></div></div>`; }).join('') + (c.show_other ? `<div style="margin-top:4px;"><div style="font-size:${c.font_small_size}px; opacity:0.75; margin-bottom:2px;">Остальные — ${s.other_gb ?? 0}G (${s.other_pct ?? 0}%)</div><div style="height:${c.top_bar_thickness}px; background:rgba(255,255,255,0.12); border-radius:1px;"><div style="height:100%; width:${clampPct(s.other_norm ?? 0)}%; background:#95a5a6;"></div></div></div>` : '') + `</div>` : ''
     };
     if (c.columns === 1) box.innerHTML = (c.block_order || []).map(k => blocks[k] || '').join('');
     else { const half = Math.ceil((c.block_order || []).length / 2); box.innerHTML = `<div style="display:grid; grid-template-columns:1fr 1fr; gap:${c.padding}px;"><div>${(c.block_order || []).slice(0, half).map(k => blocks[k] || '').join('')}</div><div>${(c.block_order || []).slice(half).map(k => blocks[k] || '').join('')}</div></div>`; }
 }
 
 async function saveRainmeterCfg() {
-    try { const res = await api('/api/rainmeter/config', 'POST', _collectRmCfg()); if (res.ok) { alert('✅ Настройки сохранены'); loadRainmeterTab(); } }
-    catch (e) { console.error('[Rainmeter] saveRainmeterCfg:', e); }
+    try { const r = await api('/api/rainmeter/config', 'POST', _collectRmCfg()), d = await r.json().catch(() => ({})); if (r.ok) { alert('✅ Настройки сохранены'); loadRainmeterTab(); } else alert(d.error || 'Ошибка сохранения'); }
+    catch (e) { console.error('[Rainmeter] saveRainmeterCfg:', e); alert('Ошибка сети при сохранении'); }
 }
 
 async function prepareRainmeterParts() {
-    const box = document.getElementById('rm-env-status-box');
-    if (box) box.innerHTML = '⏳ Проверка Rainmeter, скачивание шрифтов...';
-    const res = await api('/api/rainmeter/prepare', 'POST'); const d = await res.json();
-    if (d.env) _applyRmEnvStatus(d.env);
-    if (d.downloaded?.path) { _rmLastInstallerPath = d.downloaded.path; document.getElementById('rm-btn-launch-inst')?.classList.remove('hidden'); }
-    alert(d.success ? '✅ Все шрифты и окружение готовы!' : (d.error || 'Ошибка'));
+    const box = document.getElementById('rm-env-status-box'); if (box) box.innerHTML = '⏳ Проверка Rainmeter, скачивание шрифтов...';
+    try { const r = await api('/api/rainmeter/prepare', 'POST', { font_name: document.getElementById('rm-font')?.value || 'Segoe UI' }), d = await r.json(); if (d.env) _applyRmEnvStatus(d.env); if (d.downloaded?.path) { _rmLastInstallerPath = d.downloaded.path; document.getElementById('rm-btn-launch-inst')?.classList.remove('hidden'); } alert(d.success ? '✅ Все шрифты и окружение готовы!' : (d.error || 'Ошибка')); }
+    catch (e) { console.error('[Rainmeter] prepare:', e); alert('Ошибка проверки окружения'); }
 }
 
 async function launchRainmeterExe() {
     if (!_rmLastInstallerPath) return;
-    const res = await api('/api/rainmeter/launch_installer', 'POST', { path: _rmLastInstallerPath });
-    alert((await res.json()).message || 'Готово');
+    try { const r = await api('/api/rainmeter/launch_installer', 'POST', { path: _rmLastInstallerPath }); alert((await r.json()).message || 'Готово'); }
+    catch (e) { console.error('[Rainmeter] launch:', e); alert('Не удалось запустить установщик'); }
 }
 
 async function installRainmeterLocal() {
-    const res = await api('/api/rainmeter/install', 'POST', _collectRmCfg()); const d = await res.json();
-    if (d.env) _applyRmEnvStatus(d.env); alert(d.message || d.error);
+    try { const r = await api('/api/rainmeter/install', 'POST', _collectRmCfg()), d = await r.json(); if (d.env) _applyRmEnvStatus(d.env); alert(d.message || d.error || 'Готово'); }
+    catch (e) { console.error('[Rainmeter] install:', e); alert('Ошибка установки скина'); }
 }
 
-async function downloadRmskinPkg() { await api('/api/rainmeter/config', 'POST', _collectRmCfg()); window.location.href = '/api/rainmeter/download_rmskin'; }
+async function downloadRmskinPkg() {
+    try { const r = await api('/api/rainmeter/config', 'POST', _collectRmCfg()); if (r.ok) window.location.href = '/api/rainmeter/download_rmskin'; else alert((await r.json().catch(() => ({}))).error || 'Ошибка сохранения'); }
+    catch (e) { console.error('[Rainmeter] download:', e); alert('Ошибка генерации .rmskin'); }
+}
 
 async function saveNewRmPreset() {
     const name = prompt('Название нового пресета виджета:'); if (!name || !name.trim()) return;
-    const res = await api('/api/rainmeter/presets', 'POST', { name: name.trim(), config: _collectRmCfg() }); const d = await res.json();
-    if (d.success) { _rmPresetsList = d.presets || []; _renderRmPresetsDropdown(); alert('✅ Пресет сохранён в БД!'); }
+    try { const r = await api('/api/rainmeter/presets', 'POST', { name: name.trim(), config: _collectRmCfg() }), d = await r.json(); if (d.success) { _rmPresetsList = d.presets || []; _renderRmPresetsDropdown(); alert('✅ Пресет сохранён в БД!'); } else alert(d.error || 'Ошибка'); }
+    catch (e) { console.error('[Rainmeter] savePreset:', e); alert('Ошибка сохранения пресета'); }
 }
 
 async function loadChosenRmPreset(pId) {
     if (!pId) return;
-    const res = await api('/api/rainmeter/presets/load', 'POST', { id: parseInt(pId) }); const d = await res.json();
-    if (d.success && d.config) { _applyRmCfgToForm(d.config); alert('✅ Пресет загружен в конструктор'); }
+    try { const r = await api('/api/rainmeter/presets/load', 'POST', { id: parseInt(pId, 10) }), d = await r.json(); if (d.success && d.config) { _applyRmCfgToForm(d.config); _rmPrevKey = ''; _syncLivePreviewPeriodIfChanged(); alert('✅ Пресет загружен в конструктор'); } else alert(d.error || 'Ошибка загрузки'); }
+    catch (e) { console.error('[Rainmeter] loadPreset:', e); alert('Ошибка загрузки пресета'); }
 }
 
 async function deleteChosenRmPreset() {
     const pId = document.getElementById('rm-presets-select')?.value;
     if (!pId || !confirm('Удалить выбранный пресет?')) return;
-    const res = await api('/api/rainmeter/presets/delete', 'POST', { id: parseInt(pId) }); const d = await res.json();
-    if (d.success) { _rmPresetsList = d.presets || []; _renderRmPresetsDropdown(); }
+    try { const r = await api('/api/rainmeter/presets/delete', 'POST', { id: parseInt(pId, 10) }), d = await r.json(); if (d.success) { _rmPresetsList = d.presets || []; _renderRmPresetsDropdown(); } else alert(d.error || 'Ошибка'); }
+    catch (e) { console.error('[Rainmeter] deletePreset:', e); alert('Ошибка удаления пресета'); }
 }

@@ -12,6 +12,11 @@ def _not_admin():
     return g.get('role') != 'admin'
 
 
+def _json_dict():
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else {}
+
+
 @win_cache_bp.route('/api/win_cache/status')
 def api_win_cache_status():
     if _not_admin():
@@ -23,7 +28,7 @@ def api_win_cache_status():
 def api_win_cache_settings():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
+    d = _json_dict()
     try:
         saved = win_cache_ctrl.save_settings(d)
         return jsonify({'success': True, 'settings': saved})
@@ -35,7 +40,7 @@ def api_win_cache_settings():
 def api_win_cache_clean():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    d = request.get_json(silent=True) or {}
+    d = _json_dict()
     override_flush = d.get('flush_modified') if 'flush_modified' in d else None
     override_paged = d.get('flush_paged_pool') if 'flush_paged_pool' in d else None
     prof = g.get('profile')

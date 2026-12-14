@@ -7,9 +7,10 @@ from utils.helpers import format_file_size, write_error_log
 from core.ops.app_state_db import app_state_db
 from core.autopilot.notifiers import notify_all
 from core.ops.disk_monitor import get_monitored_disk_info
-from core.qb.qb_api import _post_qb_api, set_global_speed_limits
+from core.qb.qb_api import _post_qb_api
 
 _REANNOUNCE_COOLDOWN = {}  # { hash_lower: ts }
+_SMART_QUEUE_BOOSTED = set()
 
 
 def _ensure_tables():
@@ -96,12 +97,19 @@ def _tick_snipers(live):
                     conn.commit()
             continue
 
-        if prog > float(r['last_progress'] or 0) + 0.001:
+        last_prog = float(r['last_progress'] or 0)
+        dl_spd = int(info.get('dlspeed', 0) or 0)
+        if prog > last_prog + 0.001 or dl_spd > 0:
             with app_state_db._lock:
                 with app_state_db._get_conn() as conn:
                     conn.execute("UPDATE download_snipers SET last_progress = ?, last_progress_at = ?, notified_state = '' WHERE hash_id = ?", (prog, now, hl))
                     conn.commit()
             continue
+        if prog < last_prog:
+            with app_state_db._lock:
+                with app_state_db._get_conn() as conn:
+                    conn.execute("UPDATE download_snipers SET last_progress = ? WHERE hash_id = ?", (prog, hl))
+                    conn.commit()
 
         left_b = int(info.get('amount_left', 0) or 0)
         if free_b > 0 and left_b > free_b and r['notified_state'] != 'no_space':
@@ -144,8 +152,7 @@ def _tick_conductor(ip, port):
     last_applied = cfg.getint('Conductor_Last_Applied_Up', -1)
 
     if not c['enabled'] or not c['blocks'] or now < c['override_until']:
-        if last_applied > 0:
-            set_global_speed_limits(ip, port, 0, 0)
+        if last_applied > 0 and _post_qb_api(ip, port, 'transfer/setUploadLimit', {'limit': 0}):
             cfg.set('Conductor_Last_Applied_Up', '0')
             cfg.save()
         return
@@ -166,8 +173,7 @@ def _tick_conductor(ip, port):
             break
 
     if not matched:
-        if last_applied > 0:
-            set_global_speed_limits(ip, port, 0, 0)
+        if last_applied > 0 and _post_qb_api(ip, port, 'transfer/setUploadLimit', {'limit': 0}):
             cfg.set('Conductor_Last_Applied_Up', '0')
             cfg.save()
         return
@@ -178,8 +184,7 @@ def _tick_conductor(ip, port):
         pct = 100
     max_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
     up_bps = 0 if pct >= 100 else max(1024, int(((max_mbps * 1_000_000) / 8.0) * (pct / 100.0)))
-    if last_applied != up_bps:
-        set_global_speed_limits(ip, port, 0, up_bps)
+    if last_applied != up_bps and _post_qb_api(ip, port, 'transfer/setUploadLimit', {'limit': up_bps}):
         cfg.set('Conductor_Last_Applied_Up', str(up_bps))
         cfg.save()
 
@@ -198,11 +203,11 @@ def _tick_auto_router(ip, port, live):
         hl = raw_h.lower()
         if hl in seen:
             continue
-        new_seen.append((hl, now))
         tr = str(info.get('tracker') or '').lower()
         sz_gib = float(info.get('total_size', 0) or 0) / (1024 ** 3)
         nm = str(info.get('name') or '').lower()
 
+        routed_ok = True
         for r in rules:
             fld = r['match_field']
             pat = str(r['pattern'] or '').lower().strip()
@@ -220,10 +225,13 @@ def _tick_auto_router(ip, port, live):
                     hit = False
             if hit:
                 if r['target_category']:
-                    _post_qb_api(ip, port, 'torrents/setCategory', {'hashes': raw_h, 'category': r['target_category']})
+                    _post_qb_api(ip, port, 'torrents/createCategory', {'category': r['target_category'], 'savePath': ''})
+                    routed_ok = _post_qb_api(ip, port, 'torrents/setCategory', {'hashes': raw_h, 'category': r['target_category']}) and routed_ok
                 if r['target_path']:
-                    _post_qb_api(ip, port, 'torrents/setLocation', {'hashes': raw_h, 'location': r['target_path']})
+                    routed_ok = _post_qb_api(ip, port, 'torrents/setLocation', {'hashes': raw_h, 'location': r['target_path']}) and routed_ok
                 break
+        if routed_ok:
+            new_seen.append((hl, now))
 
     if new_seen:
         with app_state_db._lock:
@@ -234,12 +242,25 @@ def _tick_auto_router(ip, port, live):
 
 def _tick_smart_queue_and_reannounce(ip, port, live):
     now = time.time()
+    active_hashes = {h.lower() for h in live}
+    _SMART_QUEUE_BOOSTED.intersection_update(active_hashes)
+
     if cfg.getboolean('Smart_Queue_Enabled', False):
-        small_fast = [h for h, inf in live.items() if float(inf.get('progress', 0) or 0) < 0.99 and 0 < int(inf.get('total_size', 0) or 0) <= (2 * 1024 ** 3) and int(inf.get('num_seeds', 0) or 0) >= 3 and int(inf.get('priority', 0) or 0) > 1]
+        small_fast = [
+            h for h, inf in live.items()
+            if h.lower() not in _SMART_QUEUE_BOOSTED
+            and float(inf.get('progress', 0) or 0) < 0.99
+            and 0 < int(inf.get('total_size', 0) or 0) <= (2 * 1024 ** 3)
+            and int(inf.get('num_seeds', 0) or 0) >= 3
+            and int(inf.get('priority', 0) or 0) > 1
+        ]
         if small_fast:
-            _post_qb_api(ip, port, 'torrents/topPrio', {'hashes': '|'.join(small_fast[:5])})
+            batch = small_fast[:5]
+            if _post_qb_api(ip, port, 'torrents/topPrio', {'hashes': '|'.join(batch)}):
+                _SMART_QUEUE_BOOSTED.update(h.lower() for h in batch)
 
     if cfg.getboolean('Smart_Reannounce_Enabled', False):
+        due = []
         for raw_h, inf in live.items():
             hl = raw_h.lower()
             st = str(inf.get('state', '')).lower()
@@ -247,9 +268,12 @@ def _tick_smart_queue_and_reannounce(ip, port, live):
                 continue
             if int(inf.get('num_leechs', 0) or 0) == 0 and int(inf.get('num_seeds', 0) or 0) == 0 and int(inf.get('time_active', 0) or 0) >= 600:
                 if (now - _REANNOUNCE_COOLDOWN.get(hl, 0)) >= 1800:
-                    _REANNOUNCE_COOLDOWN[hl] = now
-                    _post_qb_api(ip, port, 'torrents/reannounce', {'hashes': raw_h})
-                    time.sleep(0.2)
+                    due.append(raw_h)
+        for i in range(0, len(due), 30):
+            chunk = due[i:i + 30]
+            if _post_qb_api(ip, port, 'torrents/reannounce', {'hashes': '|'.join(chunk)}):
+                for h in chunk:
+                    _REANNOUNCE_COOLDOWN[h.lower()] = now
 
 
 def tick_autopilot_extras(ip, port, live):

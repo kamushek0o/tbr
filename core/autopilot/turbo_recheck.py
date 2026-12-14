@@ -73,10 +73,10 @@ class TurboRecheckController:
 
     def save_settings(self, enabled=None, scope_mode=None, cooldown_sec=None, pause_checked_on_finish=None):
         st = self.get_state()
-        en = int(enabled) if enabled is not None else st['enabled']
-        mode = 'SAME_DISK' if str(scope_mode).upper() == 'SAME_DISK' else 'ALL'
+        en = (1 if enabled else 0) if isinstance(enabled, bool) else (int(enabled) if enabled is not None else st['enabled'])
+        mode = ('SAME_DISK' if str(scope_mode).upper() == 'SAME_DISK' else 'ALL') if scope_mode is not None else st.get('scope_mode', 'ALL')
         cd = max(3, min(300, int(cooldown_sec if cooldown_sec is not None else st['cooldown_sec'])))
-        p_chk = int(pause_checked_on_finish) if pause_checked_on_finish is not None else st.get('pause_checked_on_finish', 1)
+        p_chk = (1 if pause_checked_on_finish else 0) if isinstance(pause_checked_on_finish, bool) else (int(pause_checked_on_finish) if pause_checked_on_finish is not None else st.get('pause_checked_on_finish', 1))
 
         with app_state_db._lock:
             with app_state_db._get_conn() as conn:
@@ -171,12 +171,12 @@ class TurboRecheckController:
                             (now, ch_json)
                         )
 
-                if not st.get('is_active'):
-                    checking_drives = set()
-                    for _, info in checking_torrents.values():
-                        path = info.get('content_path') or info.get('save_path') or ''
-                        checking_drives.add(_get_mount_key(path))
+                checking_drives = set()
+                for _, info in checking_torrents.values():
+                    path = info.get('content_path') or info.get('save_path') or ''
+                    checking_drives.add(_get_mount_key(path))
 
+                if not st.get('is_active'):
                     scope_mode = st.get('scope_mode', 'ALL')
                     target_drive_lbl = ", ".join(sorted(checking_drives)) if checking_drives else "ALL"
                     if scope_mode == 'ALL':
@@ -212,6 +212,32 @@ class TurboRecheckController:
                     write_log('automation', log_msg)
                     app_state_db.add_audit_event('automation', 'Турбо-речек активирован', log_msg)
                     push_activity('turbo_recheck', log_msg)
+                elif st.get('scope_mode', 'ALL') == 'SAME_DISK':
+                    known_drives = {d.strip() for d in str(st.get('target_drive') or '').split(',') if d.strip()}
+                    new_drives = checking_drives - known_drives
+                    if new_drives:
+                        cur_paused = list(st.get('paused_hashes') or [])
+                        cur_paused_l = {h.lower() for h in cur_paused}
+                        extra_hashes = []
+                        checking_hashes = set(checking_torrents.keys())
+                        for raw_h, info in live.items():
+                            hl = raw_h.lower()
+                            if hl in checking_hashes or hl in cur_paused_l:
+                                continue
+                            cur_state = str(info.get('state', '')).lower()
+                            p = info.get('content_path') or info.get('save_path') or ''
+                            if cur_state not in INACTIVE_STATES and not is_actual_checking_state(cur_state) and _get_mount_key(p) in new_drives:
+                                extra_hashes.append(raw_h)
+                        all_drives = ", ".join(sorted(known_drives | new_drives))
+                        merged = cur_paused + extra_hashes
+                        with app_state_db._lock:
+                            with app_state_db._get_conn() as conn:
+                                conn.execute(
+                                    "UPDATE turbo_recheck_state SET paused_hashes_json = ?, target_drive = ? WHERE id = 1",
+                                    (json.dumps(merged), all_drives)
+                                )
+                        if extra_hashes:
+                            send_qb_command(ip, port, 'stop', '|'.join(extra_hashes))
             elif st.get('is_active'):
                 cooldown = max(3, int(st.get('cooldown_sec', 10)))
                 last_seen = float(st.get('last_check_seen_at') or 0)
@@ -226,8 +252,10 @@ class TurboRecheckController:
 
                     checked_lower = set(ch_map.keys())
                     snapshot_hashes = [h for h in (st.get('paused_hashes') or []) if h.lower() not in checked_lower]
-                    if snapshot_hashes:
-                        send_qb_command(ip, port, 'start', '|'.join(snapshot_hashes))
+                    resume_ok = True if not snapshot_hashes else bool(send_qb_command(ip, port, 'start', '|'.join(snapshot_hashes)))
+                    if not resume_ok:
+                        write_log('automation', "Турбо-речек: не удалось возобновить раздачи, повтор на следующем тике")
+                        return
 
                     with app_state_db._lock:
                         with app_state_db._get_conn() as conn:

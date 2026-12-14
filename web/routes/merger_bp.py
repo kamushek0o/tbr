@@ -53,6 +53,8 @@ def api_merger_check_pair():
 
 @merger_bp.route('/api/merger/run', methods=['POST'])
 def api_merger_run():
+    if g.get('role') != 'admin':
+        return jsonify({'success': False, 'log': ['❌ Только для Admin']}), 403
     data = request.get_json(silent=True) or {}
     old_hash = str(data.get('old_hash', '')).strip()
     new_hash = str(data.get('new_hash', '')).strip()
@@ -94,6 +96,8 @@ def api_merger_run():
 
 @merger_bp.route('/api/merger/delete_source', methods=['POST'])
 def api_merger_delete_source():
+    if g.get('role') != 'admin':
+        return jsonify({'success': False, 'log': ['❌ Только для Admin']}), 403
     data = request.get_json(silent=True) or {}
     old_hash, new_hash = str(data.get('old_hash', '')).strip(), str(data.get('new_hash', '')).strip()
     delete_mode, confirmed = str(data.get('delete_mode', '')).strip(), bool(data.get('confirmed', False))

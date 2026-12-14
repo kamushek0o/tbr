@@ -167,8 +167,8 @@ function renderShareCardCanvas() {
     ctx.textAlign = 'left';
 
     const cards = [
-        { lbl: 'ВСЕГО ОТДАНО', val: meta.total_uploaded_fmt || formatBytesJS(totalUp), col: accent },
-        { lbl: 'ЗА 24 ЧАСА', val: meta.global_day_volume_fmt || '—', col: '#e67e22' },
+        { lbl: 'ВСЕГО ОТДАНО', val: formatBytesJS(totalUp), col: accent },
+        { lbl: 'ЗА 24 ЧАСА', val: meta.global_day_volume !== undefined ? formatBytesJS(meta.global_day_volume) : (meta.global_day_volume_fmt || '—'), col: '#e67e22' },
         { lbl: 'РАЗДАЧ / СТАЖ', val: `${meta.total_torrents || items.length} шт. / ${activeDays} дн.`, col: '#3498db' },
     ];
     cards.forEach((c, idx) => {

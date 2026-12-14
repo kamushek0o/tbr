@@ -147,9 +147,16 @@ async function loadArchivedTorrents() {
     `).join('');
 }
 
-function downloadArchiveZip() {
+async function downloadArchiveZip() {
     const tag = document.getElementById('archive-tag')?.value.trim() || '';
-    window.location.href = `/api/archive/export_zip?tag=${encodeURIComponent(tag)}`;
+    const res = await fetch(`/api/archive/export_zip?tag=${encodeURIComponent(tag)}`);
+    if (!res.ok) return alert((await res.text()) || 'Нет файлов для выгрузки');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `torrents_archive_${tag || 'all'}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 async function previewBatchTrackers() {

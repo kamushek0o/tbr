@@ -42,8 +42,9 @@ async function refreshKiosk() {
         const qb = document.getElementById('k-qb-badge');
         qb.className = d.qb_running ? 'badge badge-up' : 'badge badge-stop';
         qb.textContent = d.qb_running ? '🟢 qBittorrent OK' : '🔴 qBittorrent OFF';
+        const esc = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
         const top = d.charts?.top_5 || [];
-        document.getElementById('k-top').innerHTML = top.map((x, i) => `<div class="row-between"><span>${i + 1}. ${x.name}</span><b class="accent-txt">${x.gb} GiB</b></div>`).join('') || 'Нет данных';
+        document.getElementById('k-top').innerHTML = top.map((x, i) => `<div class="row-between"><span>${i + 1}. ${esc(x.name)}</span><b class="accent-txt">${Number(x.gb || 0)} GiB</b></div>`).join('') || 'Нет данных';
         _shift = (_shift + 1) % 4;
         const offsets = ['translate(0,0)', 'translate(3px,2px)', 'translate(-2px,3px)', 'translate(2px,-2px)'];
         document.getElementById('kiosk-wrap').style.transform = offsets[_shift];

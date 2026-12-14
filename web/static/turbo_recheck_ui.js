@@ -9,7 +9,7 @@ async function loadTurboRecheckStatus() {
         const hBadge = document.getElementById('turbo-recheck-header-badge');
         const rBtn = document.getElementById('btn-turbo-emergency-restore');
 
-        if (document.activeElement?.closest('#tab-automation') === null) {
+        if (!(document.activeElement && document.activeElement.closest('#tab-automation'))) {
             const chk = document.getElementById('turbo-recheck-en');
             if (chk) chk.checked = Boolean(d.enabled);
             const sc = document.getElementById('turbo-recheck-scope');

@@ -11,6 +11,7 @@ async function toggleHeatmapMode(mode) {
         const box = document.getElementById('rhythm-7x24-box');
         box.innerHTML = '<span class="muted-text">⏳ Расчёт медианы 7×24...</span>';
         const res = await api('/api/analytics/rhythm');
+        if (!res.ok) { box.innerHTML = '<span class="muted-text">Ошибка загрузки</span>'; return; }
         const d = await res.json();
         const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
         const maxM = Math.max(0.1, d.max_mbs || 0.1);
@@ -31,10 +32,11 @@ async function loadDayHourlyBreakdown(dateStr) {
     out.classList.remove('hidden');
     out.innerHTML = `⏳ Загрузка часов за ${escapeHtml(dateStr)}...`;
     const res = await api(`/api/analytics/day_hourly?date=${encodeURIComponent(dateStr)}`);
+    if (!res.ok) { out.textContent = 'Ошибка загрузки'; return; }
     const d = await res.json();
     if (!d.success) { out.textContent = d.error || 'Ошибка'; return; }
     if (!d.has_detail) { out.innerHTML = `📅 <b>${escapeHtml(dateStr)}</b>: детальные почасовые точки за этот архивный день отсутствуют.`; return; }
-    out.innerHTML = `<b>📅 ${escapeHtml(dateStr)} по часам:</b> ` + ((d.hours || []).filter(h => h.bytes > 0).map(h => `<span class="badge badge-up" style="margin:2px;">${h.hour}: ${escapeHtml(h.fmt)}</span>`).join('') || 'Нулевая активность');
+    out.innerHTML = `<b>📅 ${escapeHtml(dateStr)} по часам:</b> ` + ((d.hours || []).filter(h => h.bytes > 0).map(h => `<span class="badge badge-up" style="margin:2px;">${h.hour}: ${escapeHtml(formatBytesJS(h.bytes))}</span>`).join('') || 'Нулевая активность');
 }
 
 async function loadDeepAnalyticsWidgets() {
@@ -51,19 +53,25 @@ async function loadRunwayAndQuota() {
             const r = await rRes.json();
             const resInp = document.getElementById('inp-reserve-gib');
             if (resInp && document.activeElement !== resInp) resInp.value = r.reserve_gib ?? 20;
+            const freeF = r.free_bytes !== undefined ? formatBytesJS(r.free_bytes) : r.free_fmt;
+            const postF = r.post_queue_free_bytes !== undefined ? formatBytesJS(r.post_queue_free_bytes) : r.post_queue_fmt;
+            const growF = r.daily_growth_bytes !== undefined ? `${formatBytesJS(r.daily_growth_bytes)}/день` : r.daily_growth_fmt;
             document.getElementById('runway-box').innerHTML = `
-                <div>Диск <b>${escapeHtml(r.disk_path)}</b>: свободно <b>${escapeHtml(r.free_fmt)}</b> (после очереди: <b class="${r.guard_triggered ? 'orange-txt' : 'accent-txt'}">${escapeHtml(r.post_queue_fmt)}</b>)</div>
-                <div class="lbl-xs muted-text mt-10">Темп роста (30д): ${escapeHtml(r.daily_growth_fmt)} • Запас до резерва (${r.reserve_gib} GiB): <b>${r.days_left !== null ? r.days_left + ' дн.' : '∞'}</b></div>
+                <div>Диск <b>${escapeHtml(r.disk_path)}</b>: свободно <b>${escapeHtml(freeF)}</b> (после очереди: <b class="${r.guard_triggered ? 'orange-txt' : 'accent-txt'}">${escapeHtml(postF)}</b>)</div>
+                <div class="lbl-xs muted-text mt-10">Темп роста (30д): ${escapeHtml(growF)} • Запас до резерва (${r.reserve_gib} GiB): <b>${r.days_left !== null ? r.days_left + ' дн.' : '∞'}</b></div>
             `;
         }
         if (qRes.ok) {
             const q = await qRes.json();
             const qInp = document.getElementById('inp-quota-tib');
             if (qInp && document.activeElement !== qInp) qInp.value = q.quota_tib > 0 ? q.quota_tib : '';
+            const usedF = q.used_bytes !== undefined ? formatBytesJS(q.used_bytes) : q.used_fmt;
+            const quotaF = q.quota_bytes > 0 ? formatBytesJS(q.quota_bytes) : q.quota_fmt;
+            const projF = q.projected_bytes !== undefined ? formatBytesJS(q.projected_bytes) : q.projected_fmt;
             document.getElementById('quota-box').innerHTML = `
-                <div>За месяц: <b class="accent-txt">${escapeHtml(q.used_fmt)}</b> / <b>${escapeHtml(q.quota_fmt)}</b> (${q.percent}%)</div>
+                <div>За месяц: <b class="accent-txt">${escapeHtml(usedF)}</b> / <b>${escapeHtml(quotaF)}</b> (${q.percent}%)</div>
                 <div style="height:6px; background:var(--bg-main); border-radius:3px; overflow:hidden; margin:6px 0;"><div style="height:100%; width:${q.percent}%; background:var(--accent);"></div></div>
-                <div class="lbl-xs muted-text">Прогноз к концу месяца: ~${escapeHtml(q.projected_fmt)}</div>
+                <div class="lbl-xs muted-text">Прогноз к концу месяца: ~${escapeHtml(projF)}</div>
             `;
         }
     } catch (e) {}
@@ -72,7 +80,8 @@ async function loadRunwayAndQuota() {
 async function saveQuotaAndReserve() {
     const quota_tib = parseFloat(document.getElementById('inp-quota-tib')?.value || 0);
     const reserve_gib = parseInt(document.getElementById('inp-reserve-gib')?.value || 20);
-    await api('/api/analytics/quota', 'POST', { quota_tib, reserve_gib });
+    const res = await api('/api/analytics/quota', 'POST', { quota_tib, reserve_gib });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || 'Ошибка сохранения'); return; }
     loadRunwayAndQuota();
 }
 
@@ -101,7 +110,7 @@ async function loadTreemap(groupBy = 'tags') {
         const flex = Math.max(12, Math.round((it.bytes / maxB) * 100));
         return `<div style="flex:${flex} 1 110px; background:${cols[idx % cols.length]}22; border:1px solid ${cols[idx % cols.length]}; border-radius:6px; padding:6px 8px; min-width:110px;">
             <div style="font-size:11px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(it.label)}</div>
-            <div class="lbl-xs muted-text">${escapeHtml(it.fmt)}</div>
+            <div class="lbl-xs muted-text">${escapeHtml(it.bytes !== undefined ? formatBytesJS(it.bytes) : it.fmt)}</div>
         </div>`;
     }).join('') || '<span class="muted-text">Нет данных</span>';
 }
@@ -115,8 +124,10 @@ async function loadSwarmAnalytics() {
     const p = d.protocols || {};
     const recs = (d.slot_recs || []).map(r => `<div>${escapeHtml(r)}</div>`).join('');
     const trRows = (d.survivability || []).slice(0, 8).map(t => `<tr><td>${escapeHtml(t.tracker)}</td><td>${t.count}</td><td>${t.uptime_pct}%</td><td><b>${t.gb_roi}x</b></td><td>${t.uploaded_gb} GiB</td></tr>`).join('');
+    const uSpd = p.utp_avg_bps !== undefined ? formatBytesJS(p.utp_avg_bps, true) : `${p.utp_avg_kbs || 0} KiB/s`;
+    const tSpd = p.tcp_avg_bps !== undefined ? formatBytesJS(p.tcp_avg_bps, true) : `${p.tcp_avg_kbs || 0} KiB/s`;
     box.innerHTML = `
-        <div class="mb-8 lbl-xs"><b>📡 Протоколы (топ-${p.sampled || 0} активных):</b> uTP: <b>${p.utp || 0}</b> (${p.utp_avg_kbs || 0} KB/s) • TCP: <b>${p.tcp || 0}</b> (${p.tcp_avg_kbs || 0} KB/s) • IPv4: <b>${p.ipv4 || 0}</b> • IPv6: <b>${p.ipv6 || 0}</b></div>
+        <div class="mb-8 lbl-xs"><b>📡 Протоколы (топ-${p.sampled || 0} активных):</b> uTP: <b>${p.utp || 0}</b> (${escapeHtml(uSpd)}) • TCP: <b>${p.tcp || 0}</b> (${escapeHtml(tSpd)}) • IPv4: <b>${p.ipv4 || 0}</b> • IPv6: <b>${p.ipv6 || 0}</b></div>
         <div class="mb-8 lbl-xs" style="background:var(--bg-main); padding:6px 8px; border-radius:5px;"><b>🎛️ Авто-тюнер qB:</b>${recs}</div>
         <div class="scroll-box" style="max-height:170px;"><table><thead><tr><th>Трекер</th><th>Раздач</th><th>Аптайм</th><th>GB-ROI</th><th>Отдано</th></tr></thead><tbody>${trRows}</tbody></table></div>
     `;
@@ -133,6 +144,7 @@ async function loadNormalizedTitleGroups() {
 async function openWrappedModal(period = 'month') {
     document.getElementById('wrapped-modal').style.display = 'flex';
     const res = await api(`/api/analytics/wrapped?period=${encodeURIComponent(period)}`);
+    if (!res.ok) return;
     const d = await res.json();
     const c = document.getElementById('wrapped-canvas'), ctx = c.getContext('2d');
     ctx.fillStyle = '#0d0d12'; ctx.fillRect(0, 0, c.width, c.height);
@@ -207,12 +219,14 @@ async function loadInspectorPhase4(tHash, page = 1) {
 async function saveInspectorNote() {
     const h = (typeof _inspHash !== 'undefined' && _inspHash) ? _inspHash : selectedHash;
     if (!h) return;
-    await api('/api/torrent/notes', 'POST', { hash: h, note: document.getElementById('insp-note-inp').value });
+    const res = await api('/api/torrent/notes', 'POST', { hash: h, note: document.getElementById('insp-note-inp').value });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || 'Ошибка сохранения'); return; }
     alert('📝 Заметка сохранена (привязана к UID)');
 }
 
 async function setInspectorFilePrio(hash, id, prio) {
-    await api('/api/torrents/file_prio', 'POST', { hash, id, priority: parseInt(prio) });
+    const res = await api('/api/torrents/file_prio', 'POST', { hash, id, priority: parseInt(prio) });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || 'Ошибка изменения приоритета'); }
 }
 
 document.addEventListener('DOMContentLoaded', () => {

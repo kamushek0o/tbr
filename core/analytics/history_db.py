@@ -10,7 +10,8 @@ from core.analytics.history_migrations import migrate_json_if_needed, migrate_ol
 from core.analytics.history_queries import (
     query_snapshot_range_info, query_hist_delta, query_torrent_history_rows,
     query_torrent_window_bounds, query_available_snapshot_days,
-    query_snapshots_by_day_paginated, query_snapshots_by_day_all
+    query_snapshots_by_day_paginated, query_snapshots_by_day_all,
+    query_torrents_window_flows
 )
 
 AUTO_FOLDER = os.path.join(LOG_FOLDER, "auto_hourly")
@@ -26,6 +27,7 @@ class HistoryDB:
         self.db_file = os.path.join(self.auto_folder, "summary_history.db")
         self.old_json_file = os.path.join(self.auto_folder, "summary_history.json")
         self._lock = threading.RLock()
+        self._flows_cache = None
 
         self._init_db()
         with self._lock:
@@ -93,6 +95,7 @@ class HistoryDB:
                         "UPDATE snapshots SET ignore_in_stats = ? WHERE id = ?",
                         (1 if ignored else 0, int(snap_id))
                     )
+                    self._flows_cache = None
                     return cur.rowcount > 0
             except Exception as e:
                 write_error_log("set_snapshot_ignored", e)
@@ -134,6 +137,7 @@ class HistoryDB:
                     ]
                     if tor_rows:
                         cur.executemany("INSERT INTO torrent_snapshots (snapshot_id, hash_id, uploaded) VALUES (?, ?, ?)", tor_rows)
+                    self._flows_cache = None
                     return True
             except Exception as e:
                 write_error_log("Ошибка записи record_snapshot в SQLite", e)
@@ -274,3 +278,6 @@ class HistoryDB:
 
     def get_snapshots_by_day_all(self, start_ts, end_ts):
         return query_snapshots_by_day_all(self, start_ts, end_ts)
+
+    def get_torrents_window_flows(self, now_ts, max_physical_bps):
+        return query_torrents_window_flows(self, now_ts, max_physical_bps)

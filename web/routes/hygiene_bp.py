@@ -79,8 +79,8 @@ def api_hygiene_delete_torrents_soft():
     live_lower = {k.lower(): v for k, v in live.items()}
     del_hashes = {str(it.get('hash', '')).strip().lower() for it in items if HASH_RE.fullmatch(str(it.get('hash', '')).strip())}
     other_paths = [
-        str(v.get('content_path') or v.get('save_path') or '').strip()
-        for k, v in live_lower.items() if k not in del_hashes and (v.get('content_path') or v.get('save_path'))
+        str(v.get('content_path') or '').strip()
+        for k, v in live_lower.items() if k not in del_hashes and str(v.get('content_path') or '').strip()
     ]
 
     removed, trashed, skipped_shared = 0, 0, 0
@@ -177,8 +177,12 @@ def api_archive_download():
 
 @hygiene_bp.route('/api/archive/export_zip')
 def api_archive_export_zip():
-    tag = request.args.get('tag', '')
+    tag = request.args.get('tag', '').strip()
     zbytes, cnt = export_archive_zip_by_tag(tag=tag, role=g.get('role') or 'viewer')
     if cnt == 0:
         return "Нет файлов для выгрузки", 404
-    return Response(zbytes, mimetype='application/zip', headers={'Content-Disposition': f"attachment; filename=torrents_archive_{tag or 'all'}.zip"})
+    fname = f"torrents_archive_{tag or 'all'}.zip"
+    safe_ascii = ''.join(ch if ch.isascii() and (ch.isalnum() or ch in '._-') else '_' for ch in fname)
+    return Response(zbytes, mimetype='application/zip', headers={
+        'Content-Disposition': f'attachment; filename="{safe_ascii}"; filename*=UTF-8\'\'{urllib.parse.quote(fname)}'
+    })

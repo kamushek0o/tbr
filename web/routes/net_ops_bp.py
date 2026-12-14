@@ -99,9 +99,11 @@ def api_undo_list():
 def api_undo_execute():
     if _not_admin():
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    uid = (request.get_json(silent=True) or {}).get('id')
-    if not uid:
-        return jsonify({'success': False, 'error': 'Нет ID'}), 400
+    raw_uid = (request.get_json(silent=True) or {}).get('id')
+    try:
+        uid = int(raw_uid)
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Некорректный ID'}), 400
     ok, msg = execute_undo(uid)
     return jsonify({'success': ok, 'message': msg}), (200 if ok else 400)
 

@@ -168,11 +168,16 @@ def get_widget_summary(db, ui_settings=None, top_period=None, top_scale=None, ro
         s6 = build_detailed_speed_series(db, hours=6)
         cur_bps = s6[-1]['speed_bps'] if s6 else 0.0
 
-    rows_24h = db.get_snapshots_since(now_ts - 86400)
-    up_24h = max(0, total_uploaded - int(rows_24h[0]['total_uploaded'])) if rows_24h else 0
     midnight_ts = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    rows_today = db.get_snapshots_since(midnight_ts)
-    up_today = max(0, total_uploaded - int(rows_today[0]['total_uploaded'])) if rows_today else 0
+    if hidden and vault_mode == 'exclude':
+        vis_hashes = [(t.get('hash_id') or t.get('hash') or '').lower() for t in vis_torrents]
+        up_24h = sum(db.get_torrents_positive_deltas(now_ts - 86400, allowed_hashes=vis_hashes).values()) if vis_hashes else 0
+        up_today = sum(db.get_torrents_positive_deltas(midnight_ts, allowed_hashes=vis_hashes).values()) if vis_hashes else 0
+    else:
+        rows_24h = db.get_snapshots_since(now_ts - 86400)
+        up_24h = max(0, total_uploaded - int(rows_24h[0]['total_uploaded'])) if rows_24h else 0
+        rows_today = db.get_snapshots_since(midnight_ts)
+        up_today = max(0, total_uploaded - int(rows_today[0]['total_uploaded'])) if rows_today else 0
 
     ch_cfg = (ui_settings or {}).get('charts') or {}
     per = top_period or ch_cfg.get('top_period', '1d')
@@ -222,14 +227,34 @@ def render_widget_chart_png(db, ui_settings, hours=24, width=560, height=200, ch
     w, h = max(240, min(1200, int(width))), max(100, min(600, int(height)))
     img = Image.new('RGB', (w, h), (26, 26, 32))
     draw = ImageDraw.Draw(img)
-    series = build_detailed_speed_series(db, hours=hours)
-    if len(series) >= 2:
-        t_min, t_span = series[0]['ts'], max(1, series[-1]['ts'] - series[0]['ts'])
-        v_max = max(max(p['speed_mbs'] for p in series), 0.1)
-        pts = [(14 + int(((p['ts'] - t_min) / t_span) * (w - 28)), h - 18 - int((p['speed_mbs'] / v_max) * (h - 36))) for p in series]
-        draw.line(pts, fill=(52, 152, 219), width=2)
+    if chart_type == 'daily':
+        rows = db.get_snapshots_since(time.time() - 14 * 86400)
+        dmap, prev_r = {}, None
+        for r in rows:
+            if prev_r is not None and (float(r['timestamp']) - float(prev_r['timestamp'])) >= MIN_DELTA_SEC:
+                d = max(0, int(r['total_uploaded']) - int(prev_r['total_uploaded']))
+                dk = str(r.get('datetime') or '')[:10]
+                if dk:
+                    dmap[dk] = dmap.get(dk, 0.0) + d / (1024 ** 3)
+            prev_r = r
+        vals = [dmap[k] for k in sorted(dmap.keys())[-14:]]
+        if vals:
+            vmax, bw = max(max(vals), 0.1), max(6, (w - 28) // max(1, len(vals)))
+            for idx, val in enumerate(vals):
+                bh = max(2, int((val / vmax) * (h - 36)))
+                x0 = 14 + idx * bw
+                draw.rectangle([x0 + 2, h - 18 - bh, x0 + bw - 2, h - 18], fill=(46, 204, 113))
+        else:
+            draw.text((20, h // 2 - 6), "No data", fill=(149, 165, 166), font=ImageFont.load_default())
     else:
-        draw.text((20, h // 2 - 6), "No data", fill=(149, 165, 166), font=ImageFont.load_default())
+        series = build_detailed_speed_series(db, hours=hours)
+        if len(series) >= 2:
+            t_min, t_span = series[0]['ts'], max(1, series[-1]['ts'] - series[0]['ts'])
+            v_max = max(max(p['speed_mbs'] for p in series), 0.1)
+            pts = [(14 + int(((p['ts'] - t_min) / t_span) * (w - 28)), h - 18 - int((p['speed_mbs'] / v_max) * (h - 36))) for p in series]
+            draw.line(pts, fill=(52, 152, 219), width=2)
+        else:
+            draw.text((20, h // 2 - 6), "No data", fill=(149, 165, 166), font=ImageFont.load_default())
     buf = io.BytesIO()
     img.save(buf, format='PNG', optimize=True)
     return buf.getvalue()

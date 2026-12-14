@@ -43,7 +43,9 @@ def api_runway():
 
 @deep_analytics_bp.route('/api/analytics/ab_compare', methods=['POST'])
 def api_ab_compare():
-    d = request.get_json(silent=True) or {}
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict):
+        return jsonify({'success': False, 'error': 'Неверный формат JSON'}), 400
     return jsonify(compare_periods_ab(
         summary_tracker.db,
         d.get('start_a', ''), d.get('end_a', ''),
@@ -57,7 +59,9 @@ def api_quota():
     if request.method == 'POST':
         if g.get('role') != 'admin':
             return jsonify({'error': 'Только для Admin'}), 403
-        d = request.get_json(silent=True) or {}
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
+            return jsonify({'error': 'Неверный формат JSON'}), 400
         try:
             if 'quota_tib' in d:
                 cfg.set('Monthly_Quota_TiB', str(max(0.0, float(d['quota_tib'] or 0))))

@@ -40,6 +40,16 @@ def _norm_sep(p):
     return os.path.normpath(str(p or '').strip())
 
 
+def _existing_ancestor(p):
+    cur = p
+    while cur and not os.path.exists(cur):
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return cur if (cur and os.path.exists(cur)) else ''
+
+
 def preview_batch_relocate(old_prefix, new_prefix):
     op = _norm_sep(old_prefix)
     np = _norm_sep(new_prefix)
@@ -54,23 +64,25 @@ def preview_batch_relocate(old_prefix, new_prefix):
     items = []
     need_bytes = 0
     op_cmp = os.path.normcase(op)
+    op_prefix = op_cmp if op_cmp.endswith(os.sep) else (op_cmp + os.sep)
+    probe = _existing_ancestor(np)
+    dst_mount = _get_mount_key(probe or np)
 
     for h, info in live.items():
         sp = _norm_sep(info.get('save_path', ''))
         if not sp:
             continue
         sp_cmp = os.path.normcase(sp)
-        if sp_cmp == op_cmp or sp_cmp.startswith(op_cmp + os.sep):
+        if sp_cmp == op_cmp or sp_cmp.startswith(op_prefix):
             suffix = sp[len(op):].lstrip('\\/')
             dst = os.path.join(np, suffix) if suffix else np
             sz = int(info.get('total_size', 0) or 0)
-            if _get_mount_key(sp) != _get_mount_key(np if os.path.exists(np) else os.path.dirname(np)):
+            if _get_mount_key(sp) != dst_mount:
                 need_bytes += sz
             items.append({'hash': h, 'name': info.get('name', h), 'old_path': sp, 'new_path': dst, 'size': sz, 'size_fmt': format_file_size(sz)})
 
     free_bytes = None
-    probe = np if os.path.exists(np) else os.path.dirname(np)
-    if probe and os.path.exists(probe):
+    if probe:
         try:
             free_bytes = shutil.disk_usage(probe).free
         except Exception:
@@ -161,26 +173,38 @@ def _spawn_relocate_worker():
                             conn.execute("UPDATE batch_relocate_queue SET status = 'moving' WHERE hash_id = ?", (b['hash_id'],))
                             conn.commit()
 
+                failed_hashes = set()
                 for dst, hs in by_dst.items():
-                    os.makedirs(dst, exist_ok=True)
-                    set_torrent_location(ip, port, '|'.join(hs), dst)
+                    try:
+                        os.makedirs(dst, exist_ok=True)
+                        ok_loc = set_torrent_location(ip, port, '|'.join(hs), dst)
+                    except OSError:
+                        ok_loc = False
+                    if not ok_loc:
+                        failed_hashes.update(h.lower() for h in hs)
 
-                moving_hashes = {b['hash_id'].lower() for b in batch}
-                deadline = time.monotonic() + 300.0
-                while time.monotonic() < deadline:
-                    time.sleep(2.0)
-                    live = get_live_torrent_info(ip, port)
-                    still_moving = any(
-                        str(live.get(h, {}).get('state', '')).lower() == 'moving'
-                        for h in live if h.lower() in moving_hashes
-                    )
-                    if not still_moving:
-                        break
+                moving_hashes = {b['hash_id'].lower() for b in batch} - failed_hashes
+                still_moving_set = set(moving_hashes)
+                if moving_hashes:
+                    deadline = time.monotonic() + 300.0
+                    while time.monotonic() < deadline:
+                        time.sleep(2.0)
+                        live = get_live_torrent_info(ip, port)
+                        if not live:
+                            continue
+                        still_moving_set = {
+                            h.lower() for h in live
+                            if h.lower() in moving_hashes and str(live[h].get('state', '')).lower() == 'moving'
+                        }
+                        if not still_moving_set:
+                            break
 
                 with app_state_db._lock:
                     with app_state_db._get_conn() as conn:
                         for b in batch:
-                            conn.execute("UPDATE batch_relocate_queue SET status = 'done' WHERE hash_id = ?", (b['hash_id'],))
+                            hl = b['hash_id'].lower()
+                            st_val = 'error' if (hl in failed_hashes or hl in still_moving_set) else 'done'
+                            conn.execute("UPDATE batch_relocate_queue SET status = ? WHERE hash_id = ?", (st_val, b['hash_id']))
                         conn.commit()
         except Exception as e:
             write_error_log("batch_relocate worker", e)

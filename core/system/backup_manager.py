@@ -7,7 +7,7 @@ import zipfile
 import tempfile
 import configparser
 from utils.helpers import APP_DATA_DIR, LOG_FOLDER
-from utils.config import CONFIG_FILE
+from utils.config import CONFIG_FILE, cfg
 
 DB_TARGETS = [
     ('profiles.db', os.path.join(APP_DATA_DIR, 'profiles.db')),
@@ -39,6 +39,7 @@ def apply_pending_restore_if_any():
         cfg_src = os.path.join(PENDING_DIR, 'config.ini')
         if os.path.isfile(cfg_src):
             shutil.move(cfg_src, CONFIG_FILE)
+            cfg.load()
     finally:
         shutil.rmtree(PENDING_DIR, ignore_errors=True)
 

@@ -170,8 +170,12 @@ class AutoSwitchEngine:
                 override_active = True
             elif ov_pol == 'until_window' and winner_rule_id == (self._override_baseline_rule_id or 0):
                 override_active = True
-            elif ov_pol == 'until_rule' and (winner_rule_id == 0 or winner_rule_id == (self._override_baseline_rule_id or 0)):
-                override_active = True
+            elif ov_pol == 'until_rule':
+                if winner_rule_id == 0:
+                    self._override_baseline_rule_id = 0
+                    override_active = True
+                elif winner_rule_id == (self._override_baseline_rule_id or 0):
+                    override_active = True
 
         if override_active:
             p_obj = profiles_map[ov_mode]

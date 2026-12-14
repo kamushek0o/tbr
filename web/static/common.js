@@ -71,18 +71,23 @@ function toggleUnitSystem() {
     applyUnitSystem(next);
 }
 
-function applyUnitSystem(unitSys) {
+function syncUnitToggleBtn(unitSys) {
     const clean = (unitSys === '1000') ? '1000' : '1024';
     localStorage.setItem('tbr_unit_system', clean);
-    if (typeof getUiSettings === 'function') {
+    const btn = document.getElementById('unit-toggle-btn');
+    if (btn) btn.textContent = clean === '1000' ? '📏 1000 (KB)' : '📐 1024 (KiB)';
+    return clean;
+}
+
+function applyUnitSystem(unitSys, persist = true) {
+    const clean = syncUnitToggleBtn(unitSys);
+    if (persist && typeof getUiSettings === 'function') {
         const ui = getUiSettings();
         ui.unit_system = clean;
         if (typeof persistUiSettings === 'function') {
             persistUiSettings(ui);
         }
     }
-    const btn = document.getElementById('unit-toggle-btn');
-    if (btn) btn.textContent = clean === '1000' ? '📏 1000 (KB)' : '📐 1024 (KiB)';
 
     // Мгновенно обновляем активные элементы на экране без перезагрузки
     if (typeof renderSummaryMeta === 'function' && typeof lastSummaryMeta !== 'undefined') renderSummaryMeta();
@@ -161,8 +166,9 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('DOMContentLoaded', async () => {
     applyI18n();
-    applyUnitSystem(getUnitSystem());
+    syncUnitToggleBtn(getUnitSystem());
     await loadMeAndApplyRole();
+    applyUnitSystem(getUnitSystem(), false);
     syncTabWithHash();
     if (typeof initSystemStatusAndUpdates === 'function') initSystemStatusAndUpdates();
     if (typeof initTimersUi === 'function') initTimersUi();

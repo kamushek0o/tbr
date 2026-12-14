@@ -50,6 +50,8 @@ def calculate_smart_forecast(db, target_type, target_hash, target_str, speed_str
         if remaining_bytes == 0:
             return {
                 'success': True, 'achieved': True, 'name': name,
+                'current_up_bytes': current_up,
+                'target_bytes': target_bytes,
                 'current_up_fmt': format_file_size(current_up),
                 'target_fmt': format_file_size(target_bytes),
                 'message': "Цель уже достигнута!"
@@ -166,6 +168,10 @@ def calculate_smart_forecast(db, target_type, target_hash, target_str, speed_str
             'success': True, 'achieved': False, 'name': name,
             'target_type': target_type, 'is_seedbox': is_seedbox, 'is_manual': is_manual,
             'weights_desc': weights_desc,
+            'current_up_bytes': current_up,
+            'target_bytes': target_bytes,
+            'remaining_bytes': remaining_bytes,
+            'forecast_24h_vol_bytes': projected_24h_volume,
             'current_up_fmt': format_file_size(current_up),
             'target_fmt': format_file_size(target_bytes),
             'remaining_fmt': format_file_size(remaining_bytes),

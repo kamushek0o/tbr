@@ -23,14 +23,15 @@ async function loadAnalyticsInsights(forceClients = false) {
 
 function _renderRecords(r) {
     const pctFmt = p => (p === null || p === undefined) ? 'мало данных' : `${p >= 0 ? '+' : ''}${p}% к пред.`;
-    document.getElementById('rec-today-val').textContent = r.today_fmt || '—';
-    document.getElementById('rec-today-cmp').textContent = `Вчера: ${r.yesterday_fmt || '—'} (${pctFmt(r.day_pct)})`;
-    document.getElementById('rec-week-val').textContent = r.this_week_fmt || '—';
-    document.getElementById('rec-week-cmp').textContent = `Прошлая: ${r.prev_week_fmt || '—'} (${pctFmt(r.week_pct)})`;
-    document.getElementById('rec-peak-val').textContent = r.peak_speed_fmt || '—';
+    const fmtB = (b, fb) => (b !== null && b !== undefined) ? formatBytesJS(b) : (fb || '—');
+    document.getElementById('rec-today-val').textContent = fmtB(r.today_bytes, r.today_fmt);
+    document.getElementById('rec-today-cmp').textContent = `Вчера: ${fmtB(r.yesterday_bytes, r.yesterday_fmt)} (${pctFmt(r.day_pct)})`;
+    document.getElementById('rec-week-val').textContent = fmtB(r.this_week_bytes, r.this_week_fmt);
+    document.getElementById('rec-week-cmp').textContent = `Прошлая: ${fmtB(r.prev_week_bytes, r.prev_week_fmt)} (${pctFmt(r.week_pct)})`;
+    document.getElementById('rec-peak-val').textContent = (r.peak_speed_bps > 0) ? formatBytesJS(r.peak_speed_bps, true) : (r.peak_speed_fmt || '—');
     const cleanDate = String(r.peak_speed_date || '').replace('|', '').trim();
     document.getElementById('rec-peak-date').textContent = cleanDate || '—';
-    document.getElementById('rec-best-val').textContent = r.best_day_fmt || '—';
+    document.getElementById('rec-best-val').textContent = (r.best_day_bytes > 0) ? formatBytesJS(r.best_day_bytes) : (r.best_day_fmt || '—');
     document.getElementById('rec-best-date').textContent = r.best_day_date || '—';
 
     _currentPeakSnapId = r.peak_snapshot_id || null;
@@ -88,7 +89,7 @@ function _renderHeatmap365(cells) {
     cells.forEach(c => {
         const sp = document.createElement('span');
         sp.className = `hm-cell hm-l${c.level}`;
-        sp.title = `${c.date}: ${c.fmt}`;
+        sp.title = `${c.date}: ${c.bytes !== undefined ? formatBytesJS(c.bytes) : c.fmt}`;
         frag.appendChild(sp);
     });
     grid.appendChild(frag);
@@ -168,7 +169,7 @@ function _renderTrackersChart(tr) {
         options: {
             responsive: true, maintainAspectRatio: false, indexAxis: 'y',
             scales: { x: { beginAtZero: true, ticks: { color: tickColor, font: { size: 10 } }, grid: { color: gridColor } }, y: { ticks: { color: tickColor, font: { size: 10 } }, grid: { color: gridColor } } },
-            plugins: { legend: { display: false } }
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${ctx.parsed.x} GiB` } } }
         }
     });
 }

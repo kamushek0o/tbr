@@ -3,6 +3,7 @@ let _tunerProfiles = [];
 let _tunerCurProfileId = 'performance';
 let _tunerAvailableDisks = [];
 let _tunerState = {};
+let _lastProfileSelectSig = '';
 
 function getProfileLabel(pid) {
     const p = _tunerProfiles.find(x => x.id === pid);
@@ -45,16 +46,20 @@ function _renderProfileSelectors(activeMode) {
         pills.innerHTML = `<button class="${activeMode === 'off' ? 'btn btn-xs' : 'btn btn-secondary btn-xs'}" onclick="setTunerMode('off')">Выкл</button>` +
             _tunerProfiles.map(p => `<button class="${activeMode === p.id ? 'btn btn-xs' : 'btn btn-secondary btn-xs'}" onclick="setTunerMode('${escapeHtml(p.id)}')">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</button>`).join('');
     }
+    const sig = _tunerProfiles.map(p => `${p.id}|${p.icon}|${p.name}`).join('\n');
+    if (sig === _lastProfileSelectSig) return;
+    _lastProfileSelectSig = sig;
+    const optsHtml = _tunerProfiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</option>`).join('');
     const selEdit = document.getElementById('tp-profile-select');
     if (selEdit) {
-        selEdit.innerHTML = _tunerProfiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</option>`).join('');
+        selEdit.innerHTML = optsHtml;
         if (_tunerProfiles.some(p => p.id === _tunerCurProfileId)) selEdit.value = _tunerCurProfileId;
         else if (_tunerProfiles.length) _tunerCurProfileId = _tunerProfiles[0].id;
     }
     ['tr-def-profile', 'tr-f-target'].forEach(id => {
         const s = document.getElementById(id); if (!s) return;
         const cur = s.value;
-        s.innerHTML = _tunerProfiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.icon)} ${escapeHtml(p.name)}</option>`).join('');
+        s.innerHTML = optsHtml;
         if (cur && _tunerProfiles.some(p => p.id === cur)) s.value = cur;
     });
 }
@@ -161,6 +166,7 @@ async function saveTunerGlobalSettings() {
         ram_metric_mode: document.getElementById('tr-ram-metric-mode')?.value || 'available'
     });
     if (res.ok) { alert('✅ Общие настройки тюнера сохранены'); refreshTunerState(); }
+    else { alert((await res.json()).error || 'Ошибка сохранения настроек'); }
 }
 
 function selectTunerProfile(pid) {

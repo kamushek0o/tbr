@@ -95,11 +95,10 @@ def flush_dnd_if_ready(send_fn):
         try:
             with app_state_db._get_conn() as conn:
                 rows = conn.execute("SELECT * FROM dnd_queue ORDER BY id ASC").fetchall()
-                if not rows:
-                    return 0
-                conn.execute("DELETE FROM dnd_queue")
         except Exception:
             return 0
+    if not rows:
+        return 0
 
     lines = []
     for r in rows[:25]:
@@ -113,7 +112,19 @@ def flush_dnd_if_ready(send_fn):
     if len(rows) > 25:
         lines.append(f"...и ещё событий: {len(rows) - 25}")
 
-    send_fn(f"🌙 Итоги «тихого часа» ({len(rows)} событий)", lines, critical=True)
+    try:
+        send_fn(f"🌙 Итоги «тихого часа» ({len(rows)} событий)", lines, critical=True)
+    except Exception as e:
+        write_error_log("flush_dnd_if_ready send", e)
+        return 0
+
+    max_id = rows[-1]["id"]
+    with app_state_db._lock:
+        try:
+            with app_state_db._get_conn() as conn:
+                conn.execute("DELETE FROM dnd_queue WHERE id <= ?", (max_id,))
+        except Exception:
+            pass
     return len(rows)
 
 
@@ -155,7 +166,7 @@ def _last_scheduled_ts(now_dt, mode, target_hour, target_wd):
 def maybe_send_digest(send_fn):
     st = get_digest_settings()
     mode = st["mode"]
-    if mode not in ("daily", "weekly"):
+    if mode not in ("daily", "weekly") or is_dnd_active_now():
         return False
 
     now_dt = datetime.datetime.now()

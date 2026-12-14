@@ -7,6 +7,7 @@ let lastSummaryMeta = null;
 let selectedSummaryHash = null;
 let _summaryLiveOnly = false;
 let _summaryLastSeedOnly = false;
+let _summaryInteracting = false;
 const _liveDecayMap = new Map();
 
 function _renderNameWithBadges(i) {
@@ -32,8 +33,8 @@ const SUMMARY_COLS = [
     { id: 'speed_all_time', labelRu: 'Ср. скорость', labelEn: 'Avg Speed', render: i => `<span class="blue-txt" style="font-weight:600;">${escapeHtml(formatBytesJS(i.speed_all_time, true))}</span>` },
     { id: 'speed_1h', labelRu: 'Скор. 1ч', labelEn: '1h Speed', render: i => `<span class="purple-txt" style="font-weight:600;">${escapeHtml(formatBytesJS(i.speed_1h, true))}</span>` },
     { id: 'speed_24h', labelRu: 'Скор. 24ч', labelEn: '24h Speed', render: i => `<span class="orange-txt" style="font-weight:600;">${escapeHtml(formatBytesJS(i.speed_24h, true))}</span>` },
-    { id: 'vol_hour', labelRu: 'МБ/ч', labelEn: 'MB/h', render: i => `<span class="purple-txt" style="font-weight:700;">${escapeHtml(formatBytesJS(i.vol_hour))}/ч</span>` },
-    { id: 'vol_day', labelRu: 'МБ/день', labelEn: 'MB/day', render: i => `<span class="orange-txt" style="font-weight:700;">${escapeHtml(formatBytesJS(i.vol_day))}/день</span>` },
+    { id: 'vol_hour', labelRu: 'Объём/ч', labelEn: 'Vol/h', render: i => `<span class="purple-txt" style="font-weight:700;">${escapeHtml(formatBytesJS(i.vol_hour))}/ч</span>` },
+    { id: 'vol_day', labelRu: 'Объём/день', labelEn: 'Vol/day', render: i => `<span class="orange-txt" style="font-weight:700;">${escapeHtml(formatBytesJS(i.vol_day))}/день</span>` },
     { id: 'ratio_h_all', labelRu: 'Ratio/ч', labelEn: 'Ratio/h', render: i => `<span class="muted-text" style="font-size:11px;">${escapeHtml(trBackend(i.ratio_h_all_fmt))}</span>` },
     { id: 'created', labelRu: 'Дата', labelEn: 'Added', render: i => `<span class="muted-text" style="font-size:11px;">${escapeHtml(trBackend(i.created))}</span>` }
 ];
@@ -215,10 +216,11 @@ function applySummarySortAndRender() {
 
         if (!isMobileCards) {
             th.draggable = true;
-            th.ondragstart = () => { dragSrcId = col.id; };
+            th.ondragstart = () => { dragSrcId = col.id; _summaryInteracting = true; };
+            th.ondragend = () => { _summaryInteracting = false; };
             th.ondragover = (e) => e.preventDefault();
             th.ondrop = (e) => {
-                e.preventDefault();
+                e.preventDefault(); _summaryInteracting = false;
                 if (!dragSrcId || dragSrcId === col.id) return;
                 const p = getSummaryColPrefs();
                 const fromIdx = p.order.indexOf(dragSrcId), toIdx = p.order.indexOf(col.id);
@@ -230,11 +232,12 @@ function applySummarySortAndRender() {
             const resizer = document.createElement('div');
             resizer.className = 'col-resizer';
             resizer.onmousedown = (e) => {
-                e.stopPropagation(); e.preventDefault();
+                e.stopPropagation(); e.preventDefault(); _summaryInteracting = true;
                 const startX = e.pageX, startW = th.offsetWidth;
                 const onMove = (ev) => { th.style.width = Math.max(60, startW + (ev.pageX - startX)) + 'px'; };
                 const onUp = () => {
                     document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp);
+                    _summaryInteracting = false;
                     const p = getSummaryColPrefs(); p.widths[col.id] = th.offsetWidth; saveSummaryColPrefs(p);
                 };
                 document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onUp);
@@ -282,5 +285,5 @@ async function exportFilteredSummaryCSV() {
 
 setInterval(() => {
     const tab = document.getElementById('tab-summary');
-    if (tab && tab.classList.contains('active') && !document.hidden) loadSummary(false);
+    if (tab && tab.classList.contains('active') && !document.hidden && !_summaryInteracting) loadSummary(false);
 }, 5000);

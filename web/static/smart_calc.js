@@ -2,8 +2,8 @@
 let lastForecastData = null;
 let lastTargetTimeData = null;
 let _stDate = null;
-let _stHour = 12;
-let _stMin = 0;
+let _stHour = 12, _stMin = 0, _stTimer = null, _stAbort = null;
+function debouncedTargetTimeForecast() { clearTimeout(_stTimer); _stTimer = setTimeout(runTargetTimeForecast, 350); }
 
 function populateAnalyticsSelectors() {
     const fill = (selId) => {
@@ -59,13 +59,17 @@ async function runSmartCalc() {
 
     lastForecastData = d;
     btnCsv.classList.remove('hidden');
-    if (d.achieved) { btnTable.classList.add('hidden'); term.textContent = t('goal_achieved', { name: d.name, cur: formatBytesJS(d.current_up_bytes || 0), tgt: d.target_fmt }); return; }
+    if (d.achieved) { btnTable.classList.add('hidden'); term.textContent = t('goal_achieved', { name: d.name, cur: formatBytesJS(d.current_up_bytes || 0), tgt: d.target_bytes ? formatBytesJS(d.target_bytes) : d.target_fmt }); return; }
 
     btnTable.classList.remove('hidden');
     const modeTxt = d.is_manual ? t('mode_manual') : t('mode_smart', { w: d.weights_desc });
-    let out = `=================================================================\n${t('res_header')}\n${t('obj_lbl')}        ${d.name}\n${t('up_now_lbl')} ${d.current_up_fmt}  -->  ${t('goal_lbl')} ${d.target_fmt}\n${t('rem_lbl')}      ${d.remaining_fmt}\n`;
+    const upFmt = d.current_up_bytes !== undefined ? formatBytesJS(d.current_up_bytes) : d.current_up_fmt;
+    const tgtFmt = d.target_bytes !== undefined ? formatBytesJS(d.target_bytes) : d.target_fmt;
+    const remFmt = d.remaining_bytes !== undefined ? formatBytesJS(d.remaining_bytes) : d.remaining_fmt;
+    const f24Fmt = d.forecast_24h_vol_bytes !== undefined ? formatBytesJS(d.forecast_24h_vol_bytes) : d.forecast_24h_vol_fmt;
+    let out = `=================================================================\n${t('res_header')}\n${t('obj_lbl')}        ${d.name}\n${t('up_now_lbl')} ${upFmt}  -->  ${t('goal_lbl')} ${tgtFmt}\n${t('rem_lbl')}      ${remFmt}\n`;
     if (!d.is_seedbox) out += `${t('ratio_lbl', { cur: d.ratio_current, nxt: d.ratio_after_24h })}\n`;
-    out += `-----------------------------------------------------------------\n${t('mode_lbl')} ${modeTxt}\n${t('f24_lbl')} +${d.forecast_24h_vol_fmt}\n${t('eta_lbl')}   ${d.eta_str}\n=================================================================`;
+    out += `-----------------------------------------------------------------\n${t('mode_lbl')} ${modeTxt}\n${t('f24_lbl')} +${f24Fmt}\n${t('eta_lbl')}   ${d.eta_str}\n=================================================================`;
     term.textContent = out;
 
     const tbody = document.getElementById('smart-res-tbody');
@@ -108,9 +112,7 @@ function toggleTimeStepperPanel() {
 
 function initTimeStepperDefaults() {
     const now = new Date();
-    // Округляем до ближайшей следующей 5-минутки
-    let m = Math.ceil(now.getMinutes() / 5) * 5;
-    let h = now.getHours();
+    let m = (Math.floor(now.getMinutes() / 5) + 1) * 5, h = now.getHours();
     if (m >= 60) { m = 0; h = (h + 1) % 24; }
 
     _stDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -161,6 +163,7 @@ function applyStepperQuickOffset(type) {
     else if (type === '3d') tgt = new Date(now.getTime() + 3 * 86400 * 1000);
     else if (type === 'month_end') {
         tgt = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 55, 0);
+        if (tgt.getTime() <= now.getTime() + 60000) tgt = new Date(now.getFullYear(), now.getMonth() + 2, 0, 23, 55, 0);
     }
     _stDate = new Date(tgt.getFullYear(), tgt.getMonth(), tgt.getDate());
     _stHour = tgt.getHours();
@@ -231,66 +234,37 @@ function updateStepperDisplay() {
 
     if (!d || !d.success || !resultBox) return;
 
-    const diffMin = Math.round(d.diff_sec / 60);
-    resultBox.innerHTML = `
-        <div class="row-between mb-6">
-            <span class="lbl-xs">Объект: <b>${escapeHtml(d.name)}</b></span>
-            <span class="badge badge-up" style="font-weight:700;">${escapeHtml(d.countdown_str)}</span>
-        </div>
+    resultBox.innerHTML = `<div class="row-between mb-6"><span class="lbl-xs">Объект: <b>${escapeHtml(d.name)}</b></span><span class="badge badge-up" style="font-weight:700;">${escapeHtml(d.countdown_str)}</span></div>
         <div class="grid-cards mb-8" style="grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:6px;">
-            <div class="card" style="background:var(--bg-panel); padding:6px 8px;">
-                <div class="lbl-micro">Ожидаемая отдача</div>
-                <div class="val-sm accent-txt">+${escapeHtml(formatBytesJS(d.forecast_bytes))}</div>
-            </div>
-            <div class="card" style="background:var(--bg-panel); padding:6px 8px;">
-                <div class="lbl-micro">Итого отдано</div>
-                <div class="val-sm blue-txt">${escapeHtml(formatBytesJS(d.final_up_bytes))}</div>
-            </div>
-            ${!d.is_seedbox ? `
-            <div class="card" style="background:var(--bg-panel); padding:6px 8px;">
-                <div class="lbl-micro">Ratio к сроку</div>
-                <div class="val-sm purple-txt">${d.ratio_current}x → ~${d.ratio_after}x</div>
-            </div>` : ''}
-            <div class="card" style="background:var(--bg-panel); padding:6px 8px;">
-                <div class="lbl-micro">Остаток на ${escapeHtml(d.disk_path)}</div>
-                <div class="val-sm orange-txt">${escapeHtml(formatBytesJS(d.post_queue_free_bytes))}</div>
-                <div class="lbl-micro muted-text">(очередь: ${escapeHtml(formatBytesJS(d.queue_left_bytes))})</div>
-            </div>
-        </div>
-    `;
+            <div class="card" style="background:var(--bg-panel); padding:6px 8px;"><div class="lbl-micro">Ожидаемая отдача</div><div class="val-sm accent-txt">+${escapeHtml(formatBytesJS(d.forecast_bytes))}</div></div>
+            <div class="card" style="background:var(--bg-panel); padding:6px 8px;"><div class="lbl-micro">Итого отдано</div><div class="val-sm blue-txt">${escapeHtml(formatBytesJS(d.final_up_bytes))}</div></div>
+            ${!d.is_seedbox ? `<div class="card" style="background:var(--bg-panel); padding:6px 8px;"><div class="lbl-micro">Ratio к сроку</div><div class="val-sm purple-txt">${d.ratio_current}x → ~${d.ratio_after}x</div></div>` : ''}
+            <div class="card" style="background:var(--bg-panel); padding:6px 8px;"><div class="lbl-micro">Остаток на ${escapeHtml(d.disk_path)}</div><div class="val-sm orange-txt">${escapeHtml(formatBytesJS(d.post_queue_free_bytes))}</div><div class="lbl-micro muted-text">(очередь: ${escapeHtml(formatBytesJS(d.queue_left_bytes))})</div></div>
+        </div>`;
 }
 
 async function runTargetTimeForecast() {
     if (!_stDate) return;
     const panel = document.getElementById('time-stepper-panel');
     if (panel && panel.classList.contains('hidden')) return;
-
     const tgt = new Date(_stDate.getFullYear(), _stDate.getMonth(), _stDate.getDate(), _stHour, _stMin, 0);
     const ts = Math.floor(tgt.getTime() / 1000);
     const targetVal = document.getElementById('smart-calc-target-type')?.value || 'all';
     const speed = document.getElementById('smart-calc-speed')?.value.trim() || '';
     const resBox = document.getElementById('st-result-card');
-
     if (resBox) resBox.innerHTML = '<span class="lbl-xs muted-text">⏳ Интеграция почасовых весов...</span>';
+    if (_stAbort) _stAbort.abort();
+    _stAbort = new AbortController();
     try {
-        const res = await api('/api/smart_calc/target_time', 'POST', {
-            target_timestamp: ts,
-            target_type: (targetVal === 'all') ? 'all' : 'torrent',
-            hash: (targetVal === 'all') ? '' : targetVal,
-            speed
+        const res = await fetch('/api/smart_calc/target_time', {
+            method: 'POST', signal: _stAbort.signal, headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target_timestamp: ts, target_type: (targetVal === 'all') ? 'all' : 'torrent', hash: (targetVal === 'all') ? '' : targetVal, speed })
         });
-        if (res.status === 404) {
-            if (resBox) resBox.innerHTML = '<span class="lbl-xs orange-txt">⚠️ Новый маршрут ещё не загружен в память. Перезапустите сервер tbr PRO!</span>';
-            return;
-        }
+        if (res.status === 401) { window.location.href = '/login'; return; }
+        if (res.status === 404) { if (resBox) resBox.innerHTML = '<span class="lbl-xs orange-txt">⚠️ Перезапустите сервер tbr PRO!</span>'; return; }
         const d = await res.json();
         lastTargetTimeData = d;
-        if (!res.ok || !d.success) {
-            if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ ${escapeHtml(d.error || 'Ошибка')}</span>`;
-            return;
-        }
+        if (!res.ok || !d.success) { if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ ${escapeHtml(d.error || 'Ошибка')}</span>`; return; }
         updateStepperDisplay();
-    } catch (e) {
-        if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">❌ ${escapeHtml(e.message)}</span>`;
-    }
+    } catch (e) { if (e.name !== 'AbortError' && resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">❌ ${escapeHtml(e.message)}</span>`; }
 }

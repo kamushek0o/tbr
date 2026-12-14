@@ -35,6 +35,7 @@ class AutomationEngine:
         self.db = AutomationDB()
         self.db_file = self.db.db_file
         self._lock = self.db._lock
+        self._cycle_lock = threading.RLock()
         self._running = False
         self._thread = None
 
@@ -85,37 +86,42 @@ class AutomationEngine:
         return test_notifications()
 
     def run_system_tick(self):
-        ip, port = detect_qbittorrent_port(cfg.config)
-        qb_up = check_qb_api_alive(ip, port) if port else False
-        live = get_live_torrent_info(ip, port) if qb_up else {}
-        keep_awake.evaluate(live)
-        system_alerts.check(qb_up, live=live)
-        run_watchdog(qb_up)
-        maybe_run_weekly_manifest()
-        tick_snooze()
-        flush_dnd_if_ready(notify_all)
-        maybe_send_digest(notify_all)
-        evaluate_achievements(force=False)
-        if qb_up:
-            try:
-                from core.qb.network_tools import check_network_interface_guard
-                check_network_interface_guard()
-            except Exception:
-                pass
-            evaluate_targets(live)
-            tick_autopilot_extras(ip, port, live)
-            tick_recheck_queue(ip, port, live)
-        if qb_up and time.time() >= cfg.getint('Autopilot_Frozen_Until', 0):
-            tick_expirations(ip, port, live)
-            run_smart_tagging(ip, port, live, get_all_torrents(use_cache=True))
-        return ip, port, live
+        with self._cycle_lock:
+            ip, port = detect_qbittorrent_port(cfg.config)
+            qb_up = check_qb_api_alive(ip, port) if port else False
+            live = get_live_torrent_info(ip, port) if qb_up else {}
+            keep_awake.evaluate(live)
+            system_alerts.check(qb_up, live=live)
+            run_watchdog(qb_up)
+            maybe_run_weekly_manifest()
+            tick_snooze()
+            flush_dnd_if_ready(notify_all)
+            maybe_send_digest(notify_all)
+            evaluate_achievements(force=False)
+            if qb_up:
+                try:
+                    from core.qb.network_tools import check_network_interface_guard
+                    check_network_interface_guard()
+                except Exception:
+                    pass
+                evaluate_targets(live)
+                tick_autopilot_extras(ip, port, live)
+                tick_recheck_queue(ip, port, live)
+            if qb_up and time.time() >= cfg.getint('Autopilot_Frozen_Until', 0):
+                run_auto_recheck(ip, port, live)
+                tick_expirations(ip, port, live)
+                run_smart_tagging(ip, port, live, get_all_torrents(use_cache=True))
+            return ip, port, live
 
     def run_cycle(self):
-        ip, port, live = self.run_system_tick()
-        if not live or time.time() < cfg.getint('Autopilot_Frozen_Until', 0):
-            return 0
-        now_ts = time.time()
-        run_auto_recheck(ip, port, live)
+        with self._cycle_lock:
+            ip, port, live = self.run_system_tick()
+            if not live or time.time() < cfg.getint('Autopilot_Frozen_Until', 0):
+                return 0
+            now_ts = time.time()
+            return self._run_rules_cycle(ip, port, live, now_ts)
+
+    def _run_rules_cycle(self, ip, port, live, now_ts):
         rules = [r for r in self.get_rules() if r.get('enabled')]
         if not rules:
             return 0
@@ -140,7 +146,9 @@ class AutomationEngine:
 
                 if not was_active:
                     actions_done = []
-                    if m['want_pause'] and send_qb_command(ip, port, 'stop', t_hash):
+                    cur_state = str(info.get('state', '')).lower()
+                    already_paused = cur_state in ('pausedup', 'pauseddl', 'stoppedup', 'stoppeddl')
+                    if m['want_pause'] and not already_paused and send_qb_command(ip, port, 'stop', t_hash):
                         actions_done.append("⏸️ Поставлено на паузу")
                     if m['add_tag'] and add_torrent_tags(ip, port, t_hash, m['add_tag']):
                         actions_done.append(f"🏷️ +Тег: {m['add_tag']}")

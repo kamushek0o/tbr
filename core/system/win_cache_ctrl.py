@@ -76,9 +76,12 @@ class WinCacheController:
 
     def save_settings(self, data):
         auto_en = 1 if data.get('auto_enabled') else 0
-        min_free = max(2.0, min(60.0, float(data.get('min_free_pct', 12.0) or 12.0)))
-        min_sb = max(128, min(65536, int(data.get('min_standby_mb', 1024) or 1024)))
-        cd = max(60, min(3600, int(data.get('cooldown_sec', 300) or 300)))
+        raw_free = data.get('min_free_pct')
+        raw_sb = data.get('min_standby_mb')
+        raw_cd = data.get('cooldown_sec')
+        min_free = max(1.0, min(60.0, float(12.0 if raw_free in (None, '') else raw_free)))
+        min_sb = max(128, min(65536, int(1024 if raw_sb in (None, '') else raw_sb)))
+        cd = max(60, min(3600, int(300 if raw_cd in (None, '') else raw_cd)))
         flush_mod = 1 if data.get('flush_modified') else 0
         flush_paged = 1 if data.get('flush_paged_pool') else 0
         self._unachievable_streak = 0

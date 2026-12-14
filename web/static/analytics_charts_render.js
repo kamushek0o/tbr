@@ -62,6 +62,10 @@ function _renderDailyChart(dailyData) {
         chartDaily.data.datasets[0].data = dailyData.values || [];
         chartDaily.data.datasets[0].backgroundColor = bg;
         chartDaily.data.datasets[0].borderColor = cD.color;
+        chartDaily.options.scales.x.ticks.color = tick;
+        chartDaily.options.scales.x.grid.color = grid;
+        chartDaily.options.scales.y.ticks.color = tick;
+        chartDaily.options.scales.y.grid.color = grid;
         chartDaily.update('none');
         return;
     }
@@ -145,6 +149,8 @@ function _renderHourlyChart(hourlyData) {
         chartHourly.data.datasets[0].borderColor = cH.color;
         chartHourly.data.datasets[0].backgroundColor = bg;
         chartHourly.data.datasets[0].pointRadius = ctx => (flags[ctx.dataIndex] ? (winHours <= 24 ? 3.5 : 1.5) : 0);
+        chartHourly.options.scales.x.ticks.color = tick;
+        chartHourly.options.scales.x.grid.color = grid;
         chartHourly.options.scales.y = yOpts;
         chartHourly.update('none');
         return;
@@ -157,7 +163,7 @@ function _renderHourlyChart(hourlyData) {
             scales: { x: { ticks: { color: tick, font: { size: 10 } }, grid: { color: grid } }, y: yOpts },
             plugins: {
                 legend: { display: false },
-                tooltip: { callbacks: { label: ctx => { const m = _lastHourlyMeta[ctx.dataIndex], l = `⚡ ${currentLang === 'en' ? 'Speed' : 'Скорость'}: ${(ctx.parsed.y ?? m?.speed_mbs ?? 0).toFixed(2)} MiB/s`; return (!m || !m.delta_fmt) ? l : [l, `📦 ${currentLang === 'en' ? 'Uploaded' : 'Отдано'}: +${m.delta_fmt}${m.interval_min > 0 ? ` (${m.interval_min}м)` : ''}`]; } } }
+                tooltip: { callbacks: { label: ctx => { const m = _lastHourlyMeta[ctx.dataIndex], l = `⚡ ${currentLang === 'en' ? 'Speed' : 'Скорость'}: ${(ctx.parsed.y ?? m?.speed_mbs ?? 0).toFixed(2)} MiB/s`, dStr = (m && m.delta_bytes !== undefined) ? formatBytesJS(m.delta_bytes) : m?.delta_fmt; return (!m || !dStr) ? l : [l, `📦 ${currentLang === 'en' ? 'Uploaded' : 'Отдано'}: +${dStr}${m.interval_min > 0 ? ` (${m.interval_min}м)` : ''}`]; } } }
             }
         }
     });

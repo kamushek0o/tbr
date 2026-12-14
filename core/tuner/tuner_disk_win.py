@@ -98,7 +98,12 @@ class WinDiskPdhReader:
                 val = _PDH_FMT_COUNTERVALUE()
                 c_type = wintypes.DWORD(0)
                 if self._pdh.PdhGetFormattedCounterValue(self._counter, _PDH_FMT_DOUBLE, ctypes.byref(c_type), ctypes.byref(val)) != 0:
-                    return 0.0 if self._primed else None
+                    if self._primed:
+                        self._primed = False
+                        return 0.0
+                    self._close_locked()
+                    return None
+                self._primed = False
                 if val.CStatus not in (0, 1):
                     return None
                 idle = float(val.u.doubleValue)

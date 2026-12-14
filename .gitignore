@@ -1,12 +1,41 @@
+# Сборка и пакеты
 build/
 dist/
 *.spec
 *.rar
 *.zip
-.idea/
+tbr_new.exe
+
+# Python и IDE
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+.idea/
+.vscode/
+
+# Дампы, локальные рабочие файлы и вложенный репо виджета
+dumps/
+project_dump.txt
 publish.bat
 ideaforge/
-patch.md
 tbr-widget/
+
+# Логи, БД, бэкапы и временные файлы
+logs/
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.tmp
+*.tmp_patch
+*.bak
+_tbr_trash/
+_restore_pending/
+_test_data/
+_test_bt/

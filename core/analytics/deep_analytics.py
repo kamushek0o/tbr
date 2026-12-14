@@ -62,7 +62,9 @@ def get_day_hourly_breakdown(db, date_str):
 
     start_ts = d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     end_ts = d.replace(hour=23, minute=59, second=59, microsecond=999999).timestamp()
-    rows = db.get_snapshots_since(start_ts - 3600)
+    max_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
+    max_physical_bps = ((max_mbps * 1_000_000) / 8.0) * 1.05
+    rows = db.get_snapshots_since(start_ts - 86400)
     hours = {h: 0.0 for h in range(24)}
     points_in_day = 0
     prev = None
@@ -77,7 +79,7 @@ def get_day_hourly_breakdown(db, date_str):
             t1, t2 = float(prev['timestamp']), ts
             dt_sec = t2 - t1
             delta = max(0, int(r['total_uploaded']) - int(prev['total_uploaded']))
-            if dt_sec >= MIN_DELTA_SEC and delta > 0:
+            if dt_sec >= MIN_DELTA_SEC and delta > 0 and (delta / dt_sec) <= max_physical_bps:
                 cur_ts = max(start_ts, datetime.datetime.fromtimestamp(t1).replace(minute=0, second=0, microsecond=0).timestamp())
                 while cur_ts < min(t2, end_ts):
                     b_end = cur_ts + 3600.0
@@ -119,6 +121,8 @@ def get_storage_runway(live, summaries):
 
     return {
         'disk_path': disk.get('path', '—'),
+        'free_bytes': free_b, 'queue_left_bytes': queue_left,
+        'post_queue_free_bytes': post_queue_free, 'daily_growth_bytes': int(daily_growth),
         'free_fmt': format_file_size(free_b),
         'queue_left_fmt': format_file_size(queue_left),
         'post_queue_fmt': format_file_size(post_queue_free),
@@ -183,6 +187,8 @@ def get_monthly_quota_status(db):
     """#42 Счётчик месячной квоты строго по положительным приращениям из summary_history.db."""
     now_dt = datetime.datetime.now()
     month_start = now_dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    max_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
+    max_physical_bps = ((max_mbps * 1_000_000) / 8.0) * 1.05
     rows = db.get_snapshots_since(month_start - 3600)
     used_b, prev = 0, None
     for r in rows:
@@ -190,7 +196,7 @@ def get_monthly_quota_status(db):
         if prev is not None and ts >= month_start:
             dt = ts - float(prev['timestamp'])
             d = int(r['total_uploaded']) - int(prev['total_uploaded'])
-            if dt >= MIN_DELTA_SEC and d > 0:
+            if dt >= MIN_DELTA_SEC and d > 0 and (d / dt) <= max_physical_bps:
                 used_b += d
         prev = r
 
@@ -200,7 +206,8 @@ def get_monthly_quota_status(db):
     elapsed_days = max(0.1, (now_dt.timestamp() - month_start) / 86400.0)
     proj_b = int((used_b / elapsed_days) * 30.0)
     return {
-        'used_bytes': used_b, 'used_fmt': format_file_size(used_b),
+        'used_bytes': used_b, 'quota_bytes': quota_b, 'projected_bytes': proj_b,
+        'used_fmt': format_file_size(used_b),
         'quota_tib': quota_tib, 'quota_fmt': format_file_size(quota_b) if quota_b > 0 else 'Не задана',
         'percent': pct, 'projected_fmt': format_file_size(proj_b)
     }

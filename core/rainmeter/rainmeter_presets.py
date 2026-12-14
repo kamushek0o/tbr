@@ -45,31 +45,61 @@ def get_saved_rm_config():
     return res
 
 
-def save_rm_config(patch):
+def _clamp_int(val, default, lo, hi, strict=False):
+    if val is None or val == '':
+        return default
+    try:
+        n = int(val)
+    except (ValueError, TypeError):
+        if strict:
+            raise ValueError(f'Некорректное целое: {val}')
+        return default
+    return max(lo, min(hi, n))
+
+
+def save_rm_config(patch, strict=False):
     cur = get_saved_rm_config()
     if isinstance(patch, dict):
         for k in DEFAULT_RM_CONFIG:
             if k in patch:
                 cur[k] = patch[k]
-    cur['columns'] = 2 if cur.get('columns') == 2 else 1
-    cur['skin_width'] = max(240, min(650, int(cur.get('skin_width', 350) or 350)))
-    cur['top_n'] = max(3, min(10, int(cur.get('top_n', 5) or 5)))
-    cur['speed_precision'] = max(0, min(2, int(cur.get('speed_precision', 2) or 2)))
-    cur['bg_opacity'] = max(0, min(100, int(cur.get('bg_opacity', 88) or 0)))
-    cur['border_opacity'] = max(0, min(100, int(cur.get('border_opacity', 18) or 0)))
-    cur['border_width'] = max(0, min(4, int(cur.get('border_width', 1) or 0)))
-    cur['border_radius'] = max(0, min(30, int(cur.get('border_radius', 12) or 0)))
-    cur['padding'] = max(4, min(32, int(cur.get('padding', 12) or 12)))
-    cur['font_title_size'] = max(9, min(22, int(cur.get('font_title_size', 12) or 12)))
-    cur['font_val_size'] = max(9, min(20, int(cur.get('font_val_size', 11) or 11)))
-    cur['font_small_size'] = max(7, min(16, int(cur.get('font_small_size', 9) or 9)))
-    cur['poll_sec'] = max(1, min(10, int(cur.get('poll_sec', 2) or 2)))
+    cur['columns'] = 2 if _clamp_int(cur.get('columns'), 1, 1, 2, strict) == 2 else 1
+    cur['skin_width'] = _clamp_int(cur.get('skin_width'), 350, 240, 650, strict)
+    cur['top_n'] = _clamp_int(cur.get('top_n'), 5, 3, 10, strict)
+    cur['speed_precision'] = _clamp_int(cur.get('speed_precision'), 2, 0, 2, strict)
+    cur['bg_opacity'] = _clamp_int(cur.get('bg_opacity'), 88, 0, 100, strict)
+    cur['border_opacity'] = _clamp_int(cur.get('border_opacity'), 18, 0, 100, strict)
+    cur['border_width'] = _clamp_int(cur.get('border_width'), 1, 0, 4, strict)
+    cur['border_radius'] = _clamp_int(cur.get('border_radius'), 12, 0, 30, strict)
+    cur['padding'] = _clamp_int(cur.get('padding'), 12, 4, 32, strict)
+    cur['font_title_size'] = _clamp_int(cur.get('font_title_size'), 12, 9, 22, strict)
+    cur['font_val_size'] = _clamp_int(cur.get('font_val_size'), 11, 9, 20, strict)
+    cur['font_small_size'] = _clamp_int(cur.get('font_small_size'), 9, 7, 16, strict)
+    cur['poll_sec'] = _clamp_int(cur.get('poll_sec'), 2, 1, 10, strict)
+    cur['graph_height'] = _clamp_int(cur.get('graph_height'), 56, 20, 160, strict)
+    cur['graph_24h_height'] = _clamp_int(cur.get('graph_24h_height'), 40, 16, 120, strict)
+    cur['bar_thickness'] = _clamp_int(cur.get('bar_thickness'), 5, 2, 16, strict)
+    cur['top_bar_thickness'] = _clamp_int(cur.get('top_bar_thickness'), 3, 2, 12, strict)
+    cur['graph_opacity'] = _clamp_int(cur.get('graph_opacity'), 75, 10, 100, strict)
+    cur['bg_angle'] = _clamp_int(cur.get('bg_angle'), 180, 0, 360, strict)
     if cur.get('top_period') not in ('all', '1d', '7d', '30d'):
         cur['top_period'] = 'all'
     if cur.get('top_group_by') not in ('torrents', 'trackers', 'tags'):
         cur['top_group_by'] = 'torrents'
-    if not isinstance(cur.get('block_order'), list) or not cur['block_order']:
-        cur['block_order'] = list(DEFAULT_BLOCK_ORDER)
+    if cur.get('scale_24h') not in ('lin', 'log10'):
+        cur['scale_24h'] = 'lin'
+    if cur.get('scale_top') not in ('lin', 'log10'):
+        cur['scale_top'] = 'lin'
+    if cur.get('speed_unit') not in ('mib', 'mbs', 'mbps'):
+        cur['speed_unit'] = 'mib'
+    if cur.get('graph_mode') not in ('up_dl', 'up'):
+        cur['graph_mode'] = 'up_dl'
+    raw_order = cur.get('block_order') if isinstance(cur.get('block_order'), list) else []
+    clean_order = [b for b in raw_order if b in DEFAULT_BLOCK_ORDER]
+    for b in DEFAULT_BLOCK_ORDER:
+        if b not in clean_order:
+            clean_order.append(b)
+    cur['block_order'] = clean_order
     cfg.set('Rainmeter_Config_JSON', json.dumps(cur, ensure_ascii=False))
     cfg.save()
     return cur

@@ -1,6 +1,7 @@
 # core/system/win_cache_api.py
 import os
 import ctypes
+import threading
 from core.system.win_uac import request_uac_elevation as _uac_elevate
 
 IS_WINDOWS = (os.name == 'nt')
@@ -19,6 +20,7 @@ _HAS_PRIVILEGE = False
 _HAS_QUOTA_PRIV = False
 _IS_ADMIN = False
 _PRIV_ERROR = ""
+_PRIV_LOCK = threading.Lock()
 
 
 if IS_WINDOWS:
@@ -111,6 +113,12 @@ def check_admin_and_privilege(force=False):
     global _PRIV_CHECKED, _HAS_PRIVILEGE, _HAS_QUOTA_PRIV, _IS_ADMIN, _PRIV_ERROR
     if not IS_WINDOWS:
         return False, False
+    with _PRIV_LOCK:
+        return _check_admin_and_privilege_locked(force=force)
+
+
+def _check_admin_and_privilege_locked(force=False):
+    global _PRIV_CHECKED, _HAS_PRIVILEGE, _HAS_QUOTA_PRIV, _IS_ADMIN, _PRIV_ERROR
     if _PRIV_CHECKED and not force:
         return _IS_ADMIN, _HAS_PRIVILEGE
 

@@ -26,6 +26,7 @@ async function loadAnalyticsTab() {
     syncAnalyticsControlsFromUi();
     loadAnalyticsCharts();
     if (typeof loadAnalyticsInsights === 'function') loadAnalyticsInsights(false);
+    if (typeof loadDeepAnalyticsWidgets === 'function') loadDeepAnalyticsWidgets();
     initDayLogs();
     if (!rawSummaryItems.length) await loadSummary();
     else if (typeof populateAnalyticsSelectors === 'function') populateAnalyticsSelectors();

@@ -73,9 +73,13 @@ def move_to_trash(target_path, name="", t_hash="", ttl_days=None, actor="admin")
     payload_dst = os.path.join(item_dir, "payload_" + base_name)
 
     try:
-        os.replace(abs_p, payload_dst)
-    except OSError:
-        shutil.move(abs_p, payload_dst)
+        try:
+            os.replace(abs_p, payload_dst)
+        except OSError:
+            shutil.move(abs_p, payload_dst)
+    except OSError as e:
+        shutil.rmtree(item_dir, ignore_errors=True)
+        return False, f"Файл/папка заняты процессом: {e}"
 
     has_tor = False
     if t_hash and os.path.isdir(BT_BACKUP_PATH):
@@ -154,9 +158,12 @@ def restore_trash_item(item_id):
 
     os.makedirs(os.path.dirname(orig), exist_ok=True)
     try:
-        os.replace(payload, orig)
-    except OSError:
-        shutil.move(payload, orig)
+        try:
+            os.replace(payload, orig)
+        except OSError:
+            shutil.move(payload, orig)
+    except OSError as e:
+        return False, f"Ошибка восстановления: {e}"
 
     tor_bak = os.path.join(target["item_dir"], "backup.torrent")
     if os.path.isfile(tor_bak) and target.get("hash") and os.path.isdir(BT_BACKUP_PATH):

@@ -12,7 +12,7 @@ from core.tuner.tuner_db import (
     ALLOWED_PREFS_KEYS, get_tuner_state, update_tuner_state,
     get_tuner_profiles_map, list_switch_rules, add_tuner_history
 )
-from core.tuner.tuner_math import compute_derived_limits, evaluate_guards
+from core.tuner.tuner_math import pct_to_bps, compute_derived_limits, evaluate_guards
 from core.tuner.tuner_telemetry import telemetry_collector
 from core.tuner.tuner_switcher import auto_switch_engine
 from core.rainmeter.desktop_snapshot import update_desktop_snapshot
@@ -22,7 +22,7 @@ from core.autopilot.turbo_recheck import turbo_recheck_ctrl
 
 class AdaptiveTunerEngine:
     def __init__(self):
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._running = False
         self._thread = None
         self._warn_streak = 0
@@ -72,9 +72,14 @@ class AdaptiveTunerEngine:
                 upd['manual_override_mode'] = ''
 
             if new_mode == 'off':
-                upd.update({'mode': 'off', 'manual_override_until': 0, 'manual_override_mode': '', 'active_rule_id': 0})
+                upd.update({'mode': 'off', 'auto_switch_enabled': 0, 'manual_override_until': 0, 'manual_override_mode': '', 'active_rule_id': 0})
                 update_tuner_state(**upd)
-                return self.restore_baseline('Выключен пользователем')
+                ok, msg = self.restore_baseline('Выключен пользователем')
+                if not ok and not get_tuner_state().get('dirty_flag'):
+                    return True, 'Тюнер выключен'
+                if not ok:
+                    return True, 'Тюнер выключен (исходные настройки qB откатятся при подключении)'
+                return True, msg
 
             if new_mode not in profiles:
                 return False, 'Профиль не найден'
@@ -94,7 +99,7 @@ class AdaptiveTunerEngine:
             update_tuner_state(**upd)
             self._warn_streak = 0
             if new_mode != prev_mode and (p_obj.get('config') or {}).get('clear_win_cache_on_enter'):
-                win_cache_ctrl.on_profile_enter(p_obj['name'])
+                threading.Thread(target=win_cache_ctrl.on_profile_enter, args=(p_obj['name'],), daemon=True).start()
             return True, f"Активный профиль: {p_obj['name']}"
 
     def _apply_if_changed(self, ip, port, cur_limits, new_limits, mode, ev_type, reason):
@@ -110,6 +115,10 @@ class AdaptiveTunerEngine:
         return False
 
     def _tick(self):
+        with self._lock:
+            self._tick_locked()
+
+    def _tick_locked(self):
         ip, port = detect_qbittorrent_port(cfg.config)
         qb_up = check_qb_api_alive(ip, port) if port else False
         live = get_live_torrent_info(ip, port) if qb_up else {}
@@ -156,19 +165,26 @@ class AdaptiveTunerEngine:
 
         if st.get('auto_switch_enabled'):
             rules = list_switch_rules()
-            sw_pid, sw_reason, _, win_rid = auto_switch_engine.evaluate(st, rules, profiles, tel)
+            sw_pid, sw_reason, is_ov, win_rid = auto_switch_engine.evaluate(st, rules, profiles, tel)
             self._last_switch_reason = sw_reason
+            clr_ov = {} if (is_ov or not st.get('manual_override_mode')) else {'manual_override_mode': '', 'manual_override_until': 0}
             if sw_pid in profiles and sw_pid != mode:
                 mode = sw_pid
                 prof = profiles[mode]['config']
-                update_tuner_state(mode=mode, active_rule_id=win_rid, current_limits_json='{}', last_reason=sw_reason)
+                update_tuner_state(mode=mode, active_rule_id=win_rid, current_limits_json='{}', last_reason=sw_reason, **clr_ov)
                 add_tuner_history(profiles[mode]['name'], 'auto_switch', sw_reason, tel, cur_slots, cur_slots)
                 self._warn_streak = 0
                 st['current_limits'] = {}
                 if prof.get('clear_win_cache_on_enter'):
-                    win_cache_ctrl.on_profile_enter(profiles[mode]['name'])
-            elif win_rid != st.get('active_rule_id'):
-                update_tuner_state(active_rule_id=win_rid)
+                    threading.Thread(target=win_cache_ctrl.on_profile_enter, args=(profiles[mode]['name'],), daemon=True).start()
+            else:
+                upd_sw = dict(clr_ov)
+                if win_rid != st.get('active_rule_id'):
+                    upd_sw['active_rule_id'] = win_rid
+                if sw_reason != st.get('last_reason'):
+                    upd_sw['last_reason'] = sw_reason
+                if upd_sw:
+                    update_tuner_state(**upd_sw)
         else:
             self._last_switch_reason = ''
 
@@ -182,7 +198,7 @@ class AdaptiveTunerEngine:
             init_lim = compute_derived_limits(prof.get('max_uploads_start', 25), prof, tel['max_channel_bps'], baseline=base)
             self._apply_if_changed(ip, port, {}, init_lim, p_label, 'start', f"Включён профиль «{p_label}»")
             if prof.get('clear_win_cache_on_enter'):
-                win_cache_ctrl.on_profile_enter(p_label)
+                threading.Thread(target=win_cache_ctrl.on_profile_enter, args=(p_label,), daemon=True).start()
             return
 
         now = time.time()
@@ -202,6 +218,16 @@ class AdaptiveTunerEngine:
             update_tuner_state(cooldown_until=now + max(20, int(prof.get('cooldown_sec', 150))))
             self._apply_if_changed(ip, port, cur_limits, new_lim, p_label, 'step_down', f"Защита: {', '.join(warn_list)}")
             return
+
+        if all_green and now >= float(st.get('cooldown_until') or 0):
+            norm_up = pct_to_bps(prof.get('up_limit_pct', 0), tel['max_channel_bps'])
+            norm_dl = pct_to_bps(prof.get('dl_limit_pct', 0), tel['max_channel_bps'])
+            if int(cur_limits.get('up_limit', 0)) != norm_up or int(cur_limits.get('dl_limit', 0)) != norm_dl:
+                old_mu = int(cur_limits.get('max_uploads', prof.get('max_uploads_start', 20)))
+                act_up = cur_limits.get('max_active_uploads')
+                new_lim = compute_derived_limits(old_mu, prof, tel['max_channel_bps'], squeezed=False, act_up_val=act_up, baseline=base)
+                self._apply_if_changed(ip, port, cur_limits, new_lim, p_label, 'unsqueeze', 'Снято сжатие скорости (ресурсы в норме)')
+                return
 
         if (now - self._last_step_up_ts) >= 90.0 and now >= float(st.get('cooldown_until') or 0):
             if all_green and tel['channel_pct'] < float(prof.get('channel_target_min', 80)) and tel['slots_fill_pct'] >= 75.0:

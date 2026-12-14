@@ -77,7 +77,7 @@ def record_torrent_event(t_hash, event_type, title):
     if not uid:
         return
     now = time.time()
-    key = (uid, str(event_type))
+    key = (uid, str(event_type), str(title))
     if (now - _EVENT_DEBOUNCE.get(key, 0)) < 60.0:
         return
     _EVENT_DEBOUNCE[key] = now

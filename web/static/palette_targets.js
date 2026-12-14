@@ -1,6 +1,8 @@
 // web/static/palette_targets.js
 let _cmdItems = [];
 let _cmdIdx = 0;
+let _cmdExtraFiles = [];
+let _cmdLastQ = '';
 let _ftsDebounce = null;
 
 function renderTargetBarHtml(target) {
@@ -28,6 +30,8 @@ function openCommandPalette() {
     modal.style.display = 'flex';
     inp.value = '';
     _cmdIdx = 0;
+    _cmdExtraFiles = [];
+    _cmdLastQ = '';
     renderCommandPalette();
     inp.focus();
 }
@@ -69,8 +73,16 @@ function _quickSetTheme(theme) {
     }
 }
 
-function renderCommandPalette(extraFiles = []) {
+function renderCommandPalette(extraFiles = null) {
     const rawQ = (document.getElementById('cmd-palette-input')?.value || '').trim();
+    if (extraFiles !== null) {
+        _cmdExtraFiles = extraFiles;
+        _cmdLastQ = rawQ;
+    } else if (rawQ !== _cmdLastQ) {
+        _cmdExtraFiles = [];
+        _cmdLastQ = rawQ;
+    }
+    const filesList = _cmdExtraFiles;
     const q = rawQ.toLowerCase();
     const listEl = document.getElementById('cmd-palette-list');
     if (!listEl) return;
@@ -85,21 +97,26 @@ function renderCommandPalette(extraFiles = []) {
         if (!q || nm.toLowerCase().includes(q) || hs.toLowerCase().includes(q)) {
             matchedTorrents.push({
                 label: `📦 ${nm}`,
-                sub: `${hs.slice(0, 10)} • ${item.uploaded_fmt || formatBytesJS(item.uploaded)}`,
+                sub: `${hs.slice(0, 10)} • ${formatBytesJS(item.uploaded || 0)}`,
                 run: () => {
                     switchTab('torrents'); selectedHash = hs;
-                    const t = torrentsData.find(x => x.hash === hs);
-                    if (t) { document.getElementById('selected-title').textContent = `${t.name} (${t.size_fmt})`; renderTorrents(visibleTorrents); }
+                    const t = torrentsData.find(x => x.hash.toLowerCase() === hs.toLowerCase());
+                    if (t) { document.getElementById('selected-title').textContent = `${t.name} (${formatBytesJS(t.size)})`; renderTorrents(visibleTorrents); }
                 }
             });
         }
         if (matchedTorrents.length >= 15) break;
     }
 
-    const fileItems = extraFiles.map(f => ({
+    const fileItems = filesList.map(f => ({
         label: `📄 ${f.file_path}`,
         sub: `${f.torrent_name} (${f.size_fmt})`,
-        run: () => { switchTab('torrents'); selectedHash = f.hash; }
+        run: () => {
+            switchTab('torrents'); selectedHash = f.hash;
+            const t = torrentsData.find(x => x.hash.toLowerCase() === String(f.hash).toLowerCase());
+            if (t) document.getElementById('selected-title').textContent = `${t.name} (${formatBytesJS(t.size)})`;
+            renderTorrents(visibleTorrents);
+        }
     }));
 
     _cmdItems = [...actions, ...matchedTorrents, ...fileItems].slice(0, 28);
@@ -117,7 +134,7 @@ function renderCommandPalette(extraFiles = []) {
         listEl.appendChild(row);
     });
 
-    if (!extraFiles.length && rawQ.length >= 3) {
+    if (extraFiles === null && rawQ.length >= 3) {
         clearTimeout(_ftsDebounce);
         _ftsDebounce = setTimeout(async () => {
             try {
@@ -146,7 +163,7 @@ function openTargetModal() {
     document.getElementById('tgt-torrent-name').textContent = item ? item.name : selectedHash;
     const tgt = item?.target || null;
     document.getElementById('tgt-ratio').value = tgt && tgt.target_ratio > 0 ? tgt.target_ratio : '';
-    document.getElementById('tgt-gib').value = tgt && tgt.target_bytes > 0 ? Math.round(tgt.target_bytes / (1024 ** 3)) : '';
+    document.getElementById('tgt-gib').value = tgt && tgt.target_bytes > 0 ? Number((tgt.target_bytes / (1024 ** 3)).toFixed(2)) : '';
     document.getElementById('btn-tgt-remove').classList.toggle('hidden', !tgt);
     document.getElementById('target-modal').style.display = 'flex';
 }

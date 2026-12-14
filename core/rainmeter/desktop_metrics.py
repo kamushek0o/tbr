@@ -3,11 +3,13 @@ import json
 import math
 import time
 import datetime
+import threading
 import urllib.parse
 from utils.config import cfg
 from core.auth.private_vault import get_hidden_hashes, get_vault_settings
 from core.analytics.scheduler import MIN_DELTA_SEC
 
+_CACHE_LOCK = threading.RLock()
 _HOURLY_CACHE_TS = 0.0
 _HOURLY_CACHE_KEY = ''
 _HOURLY_BUCKETS = [0.0] * 24
@@ -19,11 +21,12 @@ _TOP10_CACHE_DATA = None
 
 def invalidate_metrics_cache():
     global _HOURLY_CACHE_TS, _HOURLY_CACHE_KEY, _TOP10_CACHE_TS, _TOP10_CACHE_KEY, _TOP10_CACHE_DATA
-    _HOURLY_CACHE_TS = 0.0
-    _HOURLY_CACHE_KEY = ''
-    _TOP10_CACHE_TS = 0.0
-    _TOP10_CACHE_KEY = ''
-    _TOP10_CACHE_DATA = None
+    with _CACHE_LOCK:
+        _HOURLY_CACHE_TS = 0.0
+        _HOURLY_CACHE_KEY = ''
+        _TOP10_CACHE_TS = 0.0
+        _TOP10_CACHE_KEY = ''
+        _TOP10_CACHE_DATA = None
 
 
 def refresh_24h_buckets_if_due(scale_24h=None):
@@ -35,14 +38,13 @@ def refresh_24h_buckets_if_due(scale_24h=None):
         except Exception:
             scale_24h = 'lin'
     sc = 'log10' if scale_24h == 'log10' else 'lin'
-    if _HOURLY_CACHE_KEY == sc and (now - _HOURLY_CACHE_TS) < 30.0:
-        return _HOURLY_BUCKETS, _HOURLY_MAX_GB
-    _HOURLY_CACHE_TS = now
-    _HOURLY_CACHE_KEY = sc
+    with _CACHE_LOCK:
+        if _HOURLY_CACHE_KEY == sc and (now - _HOURLY_CACHE_TS) < 30.0:
+            return list(_HOURLY_BUCKETS), _HOURLY_MAX_GB
     try:
         from core.analytics.summary_tracker import summary_tracker
         cur_hour_dt = datetime.datetime.fromtimestamp(now).replace(minute=0, second=0, microsecond=0)
-        start_ts = (cur_hour_dt - datetime.timedelta(hours=23)).timestamp()
+        start_ts = cur_hour_dt.timestamp() - (23 * 3600.0)
         rows = summary_tracker.db.get_snapshots_since(start_ts - 3600)
         raw_bytes = [0.0] * 24
         prev = None
@@ -52,17 +54,17 @@ def refresh_24h_buckets_if_due(scale_24h=None):
                 dt = t2 - t1
                 d = max(0, int(r['total_uploaded']) - int(prev['total_uploaded']))
                 if dt >= MIN_DELTA_SEC and d > 0:
-                    cur_t = datetime.datetime.fromtimestamp(t1).replace(minute=0, second=0, microsecond=0).timestamp()
+                    cur_t = start_ts + math.floor((t1 - start_ts) / 3600.0) * 3600.0
                     while cur_t < t2:
                         b_end = cur_t + 3600.0
                         ov = min(t2, b_end) - max(t1, cur_t)
-                        idx = int((cur_t - start_ts) // 3600)
+                        idx = int(round((cur_t - start_ts) / 3600.0))
                         if ov > 0 and 0 <= idx < 24:
                             raw_bytes[idx] += d * (ov / dt)
                         cur_t = b_end
             prev = r
         max_b = max(raw_bytes) if raw_bytes else 0.0
-        _HOURLY_MAX_GB = round(max_b / (1024 ** 3), 2)
+        h_max_gb = round(max_b / (1024 ** 3), 2)
         is_log = (sc == 'log10')
         max_log = math.log10(1.0 + max_b) if max_b > 0 else 1.0
 
@@ -74,10 +76,15 @@ def refresh_24h_buckets_if_due(scale_24h=None):
                 buckets.append(round((math.log10(1.0 + max(0.0, b)) / max_log) * 100.0, 1))
             else:
                 buckets.append(round((b / max_b) * 100.0, 1))
-        _HOURLY_BUCKETS = buckets
+        with _CACHE_LOCK:
+            _HOURLY_BUCKETS = buckets
+            _HOURLY_MAX_GB = h_max_gb
+            _HOURLY_CACHE_TS = now
+            _HOURLY_CACHE_KEY = sc
+            return list(_HOURLY_BUCKETS), _HOURLY_MAX_GB
     except Exception:
-        pass
-    return _HOURLY_BUCKETS, _HOURLY_MAX_GB
+        with _CACHE_LOCK:
+            return list(_HOURLY_BUCKETS), _HOURLY_MAX_GB
 
 
 def compute_top10_cached(live, group_by, period, scale_top=None):
@@ -90,11 +97,12 @@ def compute_top10_cached(live, group_by, period, scale_top=None):
             scale_top = 'lin'
     sc_top = 'log10' if scale_top == 'log10' else 'lin'
     cache_key = f"{group_by}_{period}_{sc_top}"
-    if _TOP10_CACHE_DATA is not None and _TOP10_CACHE_KEY == cache_key and (now - _TOP10_CACHE_TS) < 30.0:
-        return _TOP10_CACHE_DATA
+    with _CACHE_LOCK:
+        if _TOP10_CACHE_DATA is not None and _TOP10_CACHE_KEY == cache_key and (now - _TOP10_CACHE_TS) < 30.0:
+            return dict(_TOP10_CACHE_DATA)
 
     hidden = get_hidden_hashes(live) if live else set()
-    vault_tags = set(get_vault_settings().get('tags') or [])
+    vault_tags = {str(t).strip().lower() for t in (get_vault_settings().get('tags') or []) if str(t).strip()}
 
     deltas_map = None
     if period in ('1d', '7d', '30d'):
@@ -153,7 +161,9 @@ def compute_top10_cached(live, group_by, period, scale_top=None):
     other_norm = (math.log10(1.0 + rest_b) / max_log * 100.0) if is_log else ((rest_b / max_val) * 100.0)
     res['other_norm'] = round(min(100.0, max(2.0, other_norm)), 1) if rest_b > 0 else 0.0
 
-    _TOP10_CACHE_TS = now
-    _TOP10_CACHE_KEY = cache_key
-    _TOP10_CACHE_DATA = res
-    return res
+    if live:
+        with _CACHE_LOCK:
+            _TOP10_CACHE_TS = now
+            _TOP10_CACHE_KEY = cache_key
+            _TOP10_CACHE_DATA = res
+    return dict(res)

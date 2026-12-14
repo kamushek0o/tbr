@@ -4,7 +4,7 @@ from utils.config import cfg
 from core.qb.qb_api import detect_qbittorrent_port, get_live_torrent_info
 from core.qb.torrent_parser import get_global_torrent_summaries
 from core.analytics.summary_tracker import summary_tracker
-from core.auth.private_vault import get_hidden_hashes
+from core.auth.private_vault import get_hidden_hashes, get_vault_settings
 from core.analytics.analytics_insights import (
     fetch_torrent_peers_safe, get_peer_clients_breakdown,
     get_tracker_analytics, get_heatmap_365,
@@ -60,7 +60,9 @@ def api_recalculate_records():
 def api_ignore_peak_record():
     if g.get('role') != 'admin':
         return jsonify({'success': False, 'error': 'Только для Admin'}), 403
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'Неверный формат JSON'}), 400
     try:
         snap_id = int(data.get('snapshot_id'))
     except (ValueError, TypeError):
@@ -80,7 +82,8 @@ def api_analytics_insights():
     tracker_period = str(request.args.get('tracker_period', '7d')).strip()
     force_clients = request.args.get('force_clients', '0') == '1'
     role = g.get('role') or 'viewer'
-    cache_key = (role, tracker_period)
+    v_sig = str(sorted(get_vault_settings().items())) if role != 'admin' else ''
+    cache_key = (role, tracker_period, v_sig)
 
     if not force_clients:
         cached = get_cached_insights(cache_key)
