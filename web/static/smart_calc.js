@@ -2,7 +2,7 @@
 let lastForecastData = null;
 let lastTargetTimeData = null;
 let _stDate = null;
-let _stHour = 12, _stMin = 0, _stTimer = null, _stAbort = null;
+let _stHour = 12, _stMin = 0, _stTimer = null, _stReqId = 0;
 function debouncedTargetTimeForecast() { clearTimeout(_stTimer); _stTimer = setTimeout(runTargetTimeForecast, 350); }
 
 function populateAnalyticsSelectors() {
@@ -253,18 +253,20 @@ async function runTargetTimeForecast() {
     const speed = document.getElementById('smart-calc-speed')?.value.trim() || '';
     const resBox = document.getElementById('st-result-card');
     if (resBox) resBox.innerHTML = '<span class="lbl-xs muted-text">⏳ Интеграция почасовых весов...</span>';
-    if (_stAbort) _stAbort.abort();
-    _stAbort = new AbortController();
+    const reqId = ++_stReqId;
     try {
-        const res = await fetch('/api/smart_calc/target_time', {
-            method: 'POST', signal: _stAbort.signal, headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target_timestamp: ts, target_type: (targetVal === 'all') ? 'all' : 'torrent', hash: (targetVal === 'all') ? '' : targetVal, speed })
+        const res = await api('/api/smart_calc/target_time', 'POST', {
+            target_timestamp: ts,
+            target_type: (targetVal === 'all') ? 'all' : 'torrent',
+            hash: (targetVal === 'all') ? '' : targetVal,
+            speed
         });
-        if (res.status === 401) { window.location.href = '/login'; return; }
+        if (reqId !== _stReqId) return;
         if (res.status === 404) { if (resBox) resBox.innerHTML = '<span class="lbl-xs orange-txt">⚠️ Перезапустите сервер tbr PRO!</span>'; return; }
         const d = await res.json();
+        if (reqId !== _stReqId) return;
         lastTargetTimeData = d;
         if (!res.ok || !d.success) { if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ ${escapeHtml(d.error || 'Ошибка')}</span>`; return; }
         updateStepperDisplay();
-    } catch (e) { if (e.name !== 'AbortError' && resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">❌ ${escapeHtml(e.message)}</span>`; }
+    } catch (e) { if (reqId === _stReqId && resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">❌ ${escapeHtml(e.message)}</span>`; }
 }

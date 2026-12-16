@@ -5,7 +5,7 @@ from core.auth.profiles_db import profiles_db
 from core.qb.qb_api import get_local_ips
 from core.auth.sessions import sessions_mgr
 from core.ops.app_state_db import app_state_db
-from web.security import get_client_ip
+from web.security import get_client_ip, get_csrf_token
 
 profiles_bp = Blueprint('profiles_bp', __name__)
 
@@ -13,6 +13,11 @@ profiles_bp = Blueprint('profiles_bp', __name__)
 def _json_dict():
     data = request.get_json(silent=True)
     return data if isinstance(data, dict) else {}
+
+
+@profiles_bp.route('/api/csrf')
+def api_csrf():
+    return jsonify({'csrf_token': get_csrf_token()})
 
 
 @profiles_bp.route('/api/me')
@@ -35,7 +40,7 @@ def api_auth_exchange():
 
     data = _json_dict()
     login = str(data.get('login') or '').strip()
-    password = str(data.get('password', '')).strip()
+    password = str(data.get('password') or '').strip()
     prof = profiles_db.authenticate_login(login, password)
     if not prof:
         sessions_mgr.record_failure(ip, bucket='login')

@@ -1,6 +1,6 @@
 // web/static/common.js
 const VALID_TABS = ['torrents', 'merger', 'summary', 'analytics', 'automation', 'tools'];
-const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
+let CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
 function escapeHtml(str) {
     if (str === null || str === undefined) return '';
@@ -12,9 +12,29 @@ function escapeHtml(str) {
         .replace(/'/g, '&#039;');
 }
 
-async function api(url, method = 'GET', body = null) {
-    const opts = { method, headers: {} };
-    if (method === 'POST') {
+async function refreshCsrfToken() {
+    try {
+        const res = await fetch('/api/csrf', { method: 'GET', credentials: 'same-origin' });
+        if (res.status === 401) {
+            window.location.href = '/login';
+            return false;
+        }
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data && data.csrf_token) {
+            CSRF_TOKEN = data.csrf_token;
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute('content', CSRF_TOKEN);
+            return true;
+        }
+    } catch (_) {}
+    return false;
+}
+
+async function api(url, method = 'GET', body = null, _csrfRetried = false) {
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const opts = { method: upperMethod, headers: {}, credentials: 'same-origin' };
+    if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(upperMethod)) {
         opts.headers['X-CSRF-Token'] = CSRF_TOKEN;
         if (body !== null) {
             opts.headers['Content-Type'] = 'application/json';
@@ -24,18 +44,26 @@ async function api(url, method = 'GET', body = null) {
     try {
         const res = await fetch(url, opts);
         if (res.status === 401) {
-            console.error(`[tbr API] 401 Unauthorized: ${method} ${url}`);
+            console.error(`[tbr API] 401 Unauthorized: ${upperMethod} ${url}`);
             window.location.href = '/login';
             throw new Error('Auth required');
+        }
+        if (res.status === 403 && !_csrfRetried && upperMethod !== 'GET') {
+            let errJson = null;
+            try { errJson = await res.clone().json(); } catch (_) {}
+            if (String(errJson?.error || '').includes('CSRF')) {
+                const ok = await refreshCsrfToken();
+                if (ok) return api(url, upperMethod, body, true);
+            }
         }
         if (!res.ok) {
             let detail = '';
             try { detail = await res.clone().text(); } catch (_) {}
-            console.error(`[tbr API] HTTP ${res.status} (${method} ${url}):`, detail.slice(0, 300));
+            console.error(`[tbr API] HTTP ${res.status} (${upperMethod} ${url}):`, detail.slice(0, 300));
         }
         return res;
     } catch (err) {
-        console.error(`[tbr API] Network error (${method} ${url}):`, err);
+        console.error(`[tbr API] Network error (${upperMethod} ${url}):`, err);
         throw err;
     }
 }
