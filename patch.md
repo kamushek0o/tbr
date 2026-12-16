@@ -1,11 +1,10 @@
-Поймал виновника с поличным, бро — это мой же косяк из прошлого патча: когда прикручивал защиту от гонки к `runTargetTimeForecast()`, воткнул прямой `fetch(..., { method: 'POST' })` с `AbortController` в обход `api()` из `common.js`. В итоге `X-CSRF-Token` и авто-рефреш через `/api/csrf` пролетали мимо.
+На скрине движок браузера (Firefox Mobile) словил `SyntaxError` на `await res.json()` — это значит, что `POST /api/smart_calc/target_time` вернул **пустое тело ответа** (или обрыв от VPN/прокси, или какой-то статус без JSON), а у нас в `runTargetTimeForecast()` парсинг `res.json()` стоял **до** проверки `!res.ok` и проверки на пустой текст.
 
-В соседних скриптах (`analytics_insights.js`, `analytics_logs.js`, `phase4_ui.js`, `social_ui.js`, `summary.js`) все `POST`-ы идут строго через `api(...)` (в `analytics.js` остался один `fetch` в `loadSingleChart`, но это `GET`).
+Плюс на скрине видно, что соседние блоки («Трекеры», «Квота», «История раздач») тоже замерли на «Загрузка...» — похоже, что-то на сервере или на уровне прокси/VPN в этот момент отвалилось по таймауту или резануло ответ.
 
 ### План
-1. Убираем голый `fetch` и `AbortController` из `runTargetTimeForecast()` в `web/static/smart_calc.js`.
-2. Переводим `POST /api/smart_calc/target_time` строго на `api('/api/smart_calc/target_time', 'POST', ...)` из `common.js`, чтобы работал `X-CSRF-Token` и ретрай при `403`.
-3. Сохраняем защиту от гонки запросов через счётчик `_stReqId` (устаревшие ответы просто отбрасываются).
+1. Добавляем в `web/static/smart_calc.js` безопасный парсер `_safeReadJson(res)` через `res.text()` + `try/catch`.
+2. Переводим `runSmartCalc()` и `runTargetTimeForecast()` на него, чтобы при пустом теле или HTML-странице от прокси вместо краша `JSON.parse` сразу показывался реальный HTTP-статус и причина.
 
 #### `web/static/smart_calc.js`
 ```javascript
@@ -15,6 +14,13 @@ let lastTargetTimeData = null;
 let _stDate = null;
 let _stHour = 12, _stMin = 0, _stTimer = null, _stReqId = 0;
 function debouncedTargetTimeForecast() { clearTimeout(_stTimer); _stTimer = setTimeout(runTargetTimeForecast, 350); }
+
+async function _safeReadJson(res) {
+    const txt = await res.text();
+    if (!txt || !txt.trim()) return { _empty: true };
+    try { return JSON.parse(txt); }
+    catch (e) { return { _parseErr: true, _raw: txt.trim().slice(0, 120) }; }
+}
 
 function populateAnalyticsSelectors() {
     const fill = (selId) => {
@@ -55,8 +61,9 @@ async function runSmartCalc() {
     let d;
     try {
         const res = await api('/api/smart_calc', 'POST', { target_type: isAll ? 'all' : 'torrent', hash: isAll ? '' : targetVal, target: goal, speed });
-        if (!res.ok) { term.textContent = t('http_err', { status: res.status }); return; }
-        d = await res.json();
+        d = await _safeReadJson(res);
+        if (!res.ok) { term.textContent = d.error ? t('err_prefix', { msg: d.error }) : t('http_err', { status: res.status }); return; }
+        if (d._empty || d._parseErr) { term.textContent = `❌ Пустой/некорректный ответ (HTTP ${res.status})`; return; }
     } catch (err) { term.textContent = t('net_err', { msg: err.message }); return; }
 
     const btnTable = document.getElementById('btn-toggle-forecast-table');
@@ -273,14 +280,19 @@ async function runTargetTimeForecast() {
             speed
         });
         if (reqId !== _stReqId) return;
+        if (res.status === 401) { window.location.href = '/login'; return; }
         if (res.status === 404) { if (resBox) resBox.innerHTML = '<span class="lbl-xs orange-txt">⚠️ Перезапустите сервер tbr PRO!</span>'; return; }
-        const d = await res.json();
+        const d = await _safeReadJson(res);
         if (reqId !== _stReqId) return;
+        if (d._empty || d._parseErr) {
+            if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ HTTP ${res.status || 'ERR'}: пустой ответ${d._raw ? ' (' + escapeHtml(d._raw) + ')' : ''}</span>`;
+            return;
+        }
         lastTargetTimeData = d;
-        if (!res.ok || !d.success) { if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ ${escapeHtml(d.error || 'Ошибка')}</span>`; return; }
+        if (!res.ok || !d.success) { if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ ${escapeHtml(d.error || 'HTTP ' + res.status)}</span>`; return; }
         updateStepperDisplay();
     } catch (e) { if (reqId === _stReqId && resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">❌ ${escapeHtml(e.message)}</span>`; }
 }
 ```
 
-Накатывай, на мобилке CSRF больше не вылезет.
+Закинь патч, обнови страницу и ткни в степпер — если снова отвалится, вместо `JSON.parse` сразу увидим реальный HTTP-код (или закинь `web/static/common.js`, глянем, что `api()` возвращает при ошибках).

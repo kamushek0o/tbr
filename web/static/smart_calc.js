@@ -5,6 +5,13 @@ let _stDate = null;
 let _stHour = 12, _stMin = 0, _stTimer = null, _stReqId = 0;
 function debouncedTargetTimeForecast() { clearTimeout(_stTimer); _stTimer = setTimeout(runTargetTimeForecast, 350); }
 
+async function _safeReadJson(res) {
+    const txt = await res.text();
+    if (!txt || !txt.trim()) return { _empty: true };
+    try { return JSON.parse(txt); }
+    catch (e) { return { _parseErr: true, _raw: txt.trim().slice(0, 120) }; }
+}
+
 function populateAnalyticsSelectors() {
     const fill = (selId) => {
         const sel = document.getElementById(selId);
@@ -44,8 +51,9 @@ async function runSmartCalc() {
     let d;
     try {
         const res = await api('/api/smart_calc', 'POST', { target_type: isAll ? 'all' : 'torrent', hash: isAll ? '' : targetVal, target: goal, speed });
-        if (!res.ok) { term.textContent = t('http_err', { status: res.status }); return; }
-        d = await res.json();
+        d = await _safeReadJson(res);
+        if (!res.ok) { term.textContent = d.error ? t('err_prefix', { msg: d.error }) : t('http_err', { status: res.status }); return; }
+        if (d._empty || d._parseErr) { term.textContent = `❌ Пустой/некорректный ответ (HTTP ${res.status})`; return; }
     } catch (err) { term.textContent = t('net_err', { msg: err.message }); return; }
 
     const btnTable = document.getElementById('btn-toggle-forecast-table');
@@ -262,11 +270,16 @@ async function runTargetTimeForecast() {
             speed
         });
         if (reqId !== _stReqId) return;
+        if (res.status === 401) { window.location.href = '/login'; return; }
         if (res.status === 404) { if (resBox) resBox.innerHTML = '<span class="lbl-xs orange-txt">⚠️ Перезапустите сервер tbr PRO!</span>'; return; }
-        const d = await res.json();
+        const d = await _safeReadJson(res);
         if (reqId !== _stReqId) return;
+        if (d._empty || d._parseErr) {
+            if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ HTTP ${res.status || 'ERR'}: пустой ответ${d._raw ? ' (' + escapeHtml(d._raw) + ')' : ''}</span>`;
+            return;
+        }
         lastTargetTimeData = d;
-        if (!res.ok || !d.success) { if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ ${escapeHtml(d.error || 'Ошибка')}</span>`; return; }
+        if (!res.ok || !d.success) { if (resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">⚠️ ${escapeHtml(d.error || 'HTTP ' + res.status)}</span>`; return; }
         updateStepperDisplay();
     } catch (e) { if (reqId === _stReqId && resBox) resBox.innerHTML = `<span class="lbl-xs orange-txt">❌ ${escapeHtml(e.message)}</span>`; }
 }
