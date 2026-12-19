@@ -1,0 +1,6 @@
+- Use project `.venv` (or `uv run`), never global python.
+- Before full reading a file, check its structure or needed line range.
+- Do not read large logs/dumps fully — use `Tail -n 30` in terminal.
+- Run tests with brief output: `python tests_smoke.py` or `pytest -q --tb=short`.
+- Make minimal targeted edits (diffs), do not rewrite files without need.
+- Adhere to the 300-line-per-module limit (see ARCHITECTURE.md).

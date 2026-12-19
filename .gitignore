@@ -21,6 +21,8 @@ env/
 dumps/
 project_dump.txt
 publish.bat
+d
+v
 ideaforge/
 tbr-widget/
 
@@ -37,5 +39,7 @@ logs/
 *.bak
 _tbr_trash/
 _restore_pending/
+config.ini
+
 _test_data/
 _test_bt/

@@ -5,74 +5,74 @@
 
         <div class="card admin-only">
             <div class="row-between mb-8">
-                <div class="card-title" style="margin:0;">🧯 АВАРИЙНЫЙ МАНИФЕСТ (DISASTER RECOVERY)</div>
-                <button class="btn btn-xs" onclick="createManifestNow()">📥 Выгрузить сейчас</button>
+                <div class="card-title" style="margin:0;" data-i18n="tools_disaster_title">🧯 АВАРИЙНЫЙ МАНИФЕСТ (DISASTER RECOVERY)</div>
+                <button class="btn btn-xs" onclick="createManifestNow()" data-i18n="tools_disaster_btn">📥 Выгрузить сейчас</button>
             </div>
-            <p class="muted-text mb-10">Компактный JSON со списком всех раздач, трекеров и готовыми magnet-ссылками. Хранятся только 2 последние копии.</p>
+            <p class="muted-text mb-10" data-i18n="tools_disaster_desc">Компактный JSON со списком всех раздач, трекеров и готовыми magnet-ссылками. Хранятся только 2 последние копии.</p>
             <label class="row-gap pointer lbl-xs mb-10">
                 <input type="checkbox" id="tools-manifest-weekly" onchange="toggleManifestWeeklyFromTools()">
-                <span>Создавать резервный список еженедельно</span>
+                <span data-i18n="tools_disaster_weekly">Создавать резервный список еженедельно</span>
             </label>
-            <div id="tools-manifest-list" class="col-gap" style="font-size:12px;"><span class="muted-text">Загрузка списка манифестов...</span></div>
+            <div id="tools-manifest-list" class="col-gap" style="font-size:12px;"><span class="muted-text" data-i18n="tools_manifest_loading">Загрузка списка манифестов...</span></div>
         </div>
 
         <div class="card" id="tools-achievements-card">
             <div class="row-between mb-8">
-                <div class="card-title" style="margin:0;">🏆 АЧИВКИ И ЗАЛ СЛАВЫ СИДЕРА</div>
+                <div class="card-title" style="margin:0;" data-i18n="tools_ach_title">🏆 АЧИВКИ И ЗАЛ СЛАВЫ СИДЕРА</div>
                 <div class="row-gap">
                     <span id="ach-progress-badge" class="badge badge-up">0 / 11</span>
                     <button class="btn btn-secondary btn-xs" onclick="loadAchievements()">🔄</button>
                 </div>
             </div>
-            <div id="ach-grid" class="grid-2" style="gap:8px; max-height:280px; overflow-y:auto;"><span class="muted-text">Загрузка достижений...</span></div>
+            <div id="ach-grid" class="grid-2" style="gap:8px; max-height:280px; overflow-y:auto;"><span class="muted-text" data-i18n="tools_ach_loading">Загрузка достижений...</span></div>
         </div>
 
         <div class="card admin-only">
             <div class="row-between mb-8">
-                <div class="card-title" style="margin:0;">🩺 ДОКТОР ОКРУЖЕНИЯ</div>
+                <div class="card-title" style="margin:0;" data-i18n="tools_doctor_title">🩺 ДОКТОР ОКРУЖЕНИЯ</div>
                 <div class="row-gap">
-                    <button class="btn btn-secondary btn-xs" onclick="runEnvDoctor()">🔎 Проверить</button>
-                    <button id="btn-doctor-copy-md" class="btn btn-xs hidden" onclick="copyDoctorReport()">📋 Отчёт GitHub</button>
+                    <button class="btn btn-secondary btn-xs" onclick="runEnvDoctor()" data-i18n="tools_doctor_btn">🔎 Проверить</button>
+                    <button id="btn-doctor-copy-md" class="btn btn-xs hidden" onclick="copyDoctorReport()" data-i18n="tools_doctor_gh">📋 Отчёт GitHub</button>
                 </div>
             </div>
-            <p class="muted-text mb-8">Проверка API qB, прав `BT_backup`, целостности 5 SQLite-БД (WAL) и рассинхрона времени.</p>
-            <div id="doctor-results-box" style="font-size:12px;"><span class="muted-text">Нажмите «Проверить»</span></div>
+            <p class="muted-text mb-8" data-i18n="tools_doctor_desc">Проверка API qB, прав `BT_backup`, целостности 5 SQLite-БД (WAL) и рассинхрона времени.</p>
+            <div id="doctor-results-box" style="font-size:12px;"><span class="muted-text" data-i18n="tools_doctor_hint">Нажмите «Проверить»</span></div>
         </div>
 
         <div class="card admin-only">
             <div class="row-between mb-8">
-                <div class="card-title" style="margin:0;">🛡️ СЕЙФ КОНФИГОВ qB (CONFIG VAULT)</div>
-                <button class="btn btn-xs" onclick="createQbVaultBackup()">💾 Снимок</button>
+                <div class="card-title" style="margin:0;" data-i18n="tools_vault_title">🛡️ СЕЙФ КОНФИГОВ qB (CONFIG VAULT)</div>
+                <button class="btn btn-xs" onclick="createQbVaultBackup()" data-i18n="tools_vault_btn">💾 Снимок</button>
             </div>
             <div class="row-gap mb-8">
-                <input type="text" id="qb-vault-dir" class="form-control grow-1" placeholder="Папка конфигов qB (авто)">
+                <input type="text" id="qb-vault-dir" class="form-control grow-1" placeholder="Папка конфигов qB (авто)" data-i18n-ph="tools_vault_ph">
                 <button class="btn btn-secondary btn-xs" onclick="saveQbVaultDir()">Ок</button>
             </div>
-            <div id="qb-vault-list" class="col-gap scroll-box" style="max-height:170px; font-size:12px;"><span class="muted-text">Загрузка...</span></div>
+            <div id="qb-vault-list" class="col-gap scroll-box" style="max-height:170px; font-size:12px;"><span class="muted-text" data-i18n="loading">Загрузка...</span></div>
         </div>
 
         {% include 'partials/tab_net_ops.html' %}
 
         <div class="card admin-only" style="grid-column: 1 / -1;">
             <div class="row-between mb-8">
-                <div class="card-title" style="margin:0;">🔐 АКТИВНЫЕ СЕССИИ И БЕЗОПАСНОСТЬ</div>
+                <div class="card-title" style="margin:0;" data-i18n="tools_sessions_title">🔐 АКТИВНЫЕ СЕССИИ И БЕЗОПАСНОСТЬ</div>
                 <div class="row-gap">
                     <button class="btn btn-secondary btn-xs" onclick="loadActiveSessions()">🔄</button>
-                    <button class="btn btn-danger btn-xs" onclick="revokeOtherSessions()">🚪 Завершить остальные сессии</button>
+                    <button class="btn btn-danger btn-xs" onclick="revokeOtherSessions()" data-i18n="tools_sessions_btn">🚪 Завершить остальные сессии</button>
                 </div>
             </div>
-            <div id="sessions-list-box" class="col-gap scroll-box" style="max-height:170px; font-size:12px;"><span class="muted-text">Загрузка...</span></div>
+            <div id="sessions-list-box" class="col-gap scroll-box" style="max-height:170px; font-size:12px;"><span class="muted-text" data-i18n="loading">Загрузка...</span></div>
         </div>
 
         <div class="card admin-only" style="grid-column: 1 / -1;">
             <div class="row-between mb-8">
-                <div class="card-title" style="margin:0;">🗑️ КОРЗИНА SOFT-DELETE (_tbr_trash)</div>
+                <div class="card-title" style="margin:0;" data-i18n="tools_trash_title">🗑️ КОРЗИНА SOFT-DELETE (_tbr_trash)</div>
                 <button class="btn btn-secondary btn-xs" onclick="loadTrashItems()">🔄</button>
             </div>
             <div class="scroll-box" style="max-height:220px; border:1px solid var(--border); border-radius:6px;">
                 <table>
-                    <thead><tr><th>Объект / Исходный путь</th><th>Размер</th><th>Автоудаление</th><th>Действие</th></tr></thead>
-                    <tbody id="trash-tbody"><tr><td colspan="4" class="center-msg">Загрузка...</td></tr></tbody>
+                    <thead><tr><th data-i18n="tools_trash_th_obj">Объект / Исходный путь</th><th data-i18n="th_size">Размер</th><th data-i18n="tools_trash_th_auto">Автоудаление</th><th data-i18n="th_action">Действие</th></tr></thead>
+                    <tbody id="trash-tbody"><tr><td colspan="4" class="center-msg" data-i18n="loading">Загрузка...</td></tr></tbody>
                 </table>
             </div>
         </div>
@@ -81,21 +81,21 @@
 
         <div class="card admin-only" id="tools-orphan-card" style="grid-column: 1 / -1;">
             <div class="row-between mb-8">
-                <div class="card-title" style="margin:0;">🧹 СКАНЕР «СИРОТ» НА ДИСКЕ (ORPHAN FILES FINDER)</div>
+                <div class="card-title" style="margin:0;" data-i18n="tools_orphan_title">🧹 СКАНЕР «СИРОТ» НА ДИСКЕ (ORPHAN FILES FINDER)</div>
                 <div class="row-gap">
-                    <button class="btn btn-secondary btn-xs" onclick="scanOrphans()">🔎 Сканировать папки</button>
-                    <button id="btn-delete-orphans" class="btn btn-danger btn-xs hidden" onclick="deleteSelectedOrphans()">🗑️ В корзину _tbr_trash</button>
+                    <button class="btn btn-secondary btn-xs" onclick="scanOrphans()" data-i18n="tools_orphan_btn">🔎 Сканировать папки</button>
+                    <button id="btn-delete-orphans" class="btn btn-danger btn-xs hidden" onclick="deleteSelectedOrphans()" data-i18n="tools_orphan_del">🗑️ В корзину _tbr_trash</button>
                 </div>
             </div>
             <div class="row-wrap mb-8" style="gap:8px;">
-                <input type="text" id="orphan-custom-root" class="form-control grow-1" placeholder="Опционально: свой путь корневой папки (пусто = автоопределение из qB)">
-                <span id="orphan-summary" class="badge badge-pause">Не сканировалось</span>
+                <input type="text" id="orphan-custom-root" class="form-control grow-1" placeholder="Опционально: свой путь корневой папки (пусто = автоопределение из qB)" data-i18n-ph="tools_orphan_ph">
+                <span id="orphan-summary" class="badge badge-pause" data-i18n="tools_orphan_none">Не сканировалось</span>
             </div>
             <div id="orphan-roots-info" class="lbl-xs muted-text mb-8"></div>
             <div class="scroll-box" style="max-height:260px; border:1px solid var(--border); border-radius:6px;">
                 <table>
-                    <thead><tr><th style="width:28px;"><input type="checkbox" id="orphan-chk-all" onchange="toggleAllOrphans(this)"></th><th>Имя / Путь</th><th>Тип</th><th>Размер</th><th>Изменён</th></tr></thead>
-                    <tbody id="orphan-tbody"><tr><td colspan="5" class="center-msg">Нажмите «Сканировать папки»</td></tr></tbody>
+                    <thead><tr><th style="width:28px;"><input type="checkbox" id="orphan-chk-all" onchange="toggleAllOrphans(this)"></th><th data-i18n="tools_orphan_th_path">Имя / Путь</th><th data-i18n="tools_orphan_th_type">Тип</th><th data-i18n="th_size">Размер</th><th data-i18n="th_f_date">Изменён</th></tr></thead>
+                    <tbody id="orphan-tbody"><tr><td colspan="5" class="center-msg" data-i18n="tools_orphan_hint">Нажмите «Сканировать папки»</td></tr></tbody>
                 </table>
             </div>
         </div>

@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+.git/
+node_modules/
+dumps/
+dist/
+build/
+*.log
+*.sqlite
+*.db
+*.rar
+project_dump.txt
+interfaces/*.png

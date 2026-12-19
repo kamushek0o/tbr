@@ -23,6 +23,9 @@ def send_telegram(text_html):
     try:
         with urllib.request.urlopen(req, timeout=8) as resp:
             return resp.getcode() == 200, "Telegram: OK"
+    except urllib.error.URLError as e:
+        write_log("system", f"Telegram: сетевая ошибка ({e.reason})")
+        return False, f"Telegram: {e.reason}"
     except Exception as e:
         write_error_log("Telegram send error", e)
         return False, f"Telegram: {e}"
@@ -42,6 +45,9 @@ def send_discord(text_md):
     try:
         with urllib.request.urlopen(req, timeout=8) as resp:
             return resp.getcode() in (200, 204), "Discord: OK"
+    except urllib.error.URLError as e:
+        write_log("system", f"Discord: сетевая ошибка ({e.reason})")
+        return False, f"Discord: {e.reason}"
     except Exception as e:
         write_error_log("Discord send error", e)
         return False, f"Discord: {e}"

@@ -16,7 +16,7 @@
                     </div>
                 </div>
                 <div class="row-gap" style="justify-content: flex-end; flex-wrap:wrap;">
-                    <button class="btn btn-secondary" onclick="runAutopilotDryRun()">🧪 Прогнать вхолостую</button>
+                    <button class="btn btn-secondary" onclick="runAutopilotDryRun()" data-i18n="auto_dry_run">🧪 Прогнать вхолостую</button>
                     <button class="btn btn-secondary" onclick="testNotifications()" data-i18n="btn_test">🔔 Тест</button>
                     <button class="btn btn-secondary" onclick="runAutomationNow()" data-i18n="btn_run_now">⚡ Проверить сейчас</button>
                     <button class="btn" onclick="saveAutomationSettings()" data-i18n="btn_save">💾 Сохранить</button>
@@ -24,18 +24,18 @@
             </div>
 
             <div class="card mb-10" style="background:var(--bg-input); border:1px solid var(--border); padding:8px 12px;">
-                <div class="lbl-sm mb-6" style="color:var(--warning); font-weight:700;">🚨 СИСТЕМНЫЕ АЛЕРТЫ И РЕАНИМАЦИЯ (TG / DISCORD)</div>
+                <div class="lbl-sm mb-6" style="color:var(--warning); font-weight:700;" data-i18n="auto_alerts_title">🚨 СИСТЕМНЫЕ АЛЕРТЫ И РЕАНИМАЦИЯ (TG / DISCORD)</div>
                 <div class="row-wrap" style="gap:14px;">
                     <div class="row-gap">
-                        <span class="lbl-xs">Алерт, если на диске меньше:</span>
+                        <span class="lbl-xs" data-i18n="auto_alert_disk">Алерт, если на диске меньше:</span>
                         <input type="number" id="auto-alert-disk" class="form-control" style="width:80px;" placeholder="0" min="0" step="5">
                         <span class="lbl-xs muted-text">GiB (0 = выкл, гистерезис +5 GiB)</span>
                     </div>
                     <label class="row-gap pointer lbl-xs">
-                        <input type="checkbox" id="auto-alert-qb"> Алерт при отвале WebUI qBittorrent (> 2.5 мин)
+                        <input type="checkbox" id="auto-alert-qb"> <span data-i18n="auto_alert_qb">Алерт при отвале WebUI qBittorrent (> 2.5 мин)</span>
                     </label>
                     <label class="row-gap pointer lbl-xs">
-                        <input type="checkbox" id="auto-recheck-io"> Авто-перепроверка при ошибках диска (I/O, макс. 1 попытка -> тег io-error)
+                        <input type="checkbox" id="auto-recheck-io"> <span data-i18n="auto_recheck_io">Авто-перепроверка при ошибках диска (I/O)</span>
                     </label>
                 </div>
             </div>
@@ -44,37 +44,37 @@
             <div class="card mb-10" style="background:var(--bg-input); border:1px solid var(--border); padding:8px 12px;">
                 <div class="row-between mb-6">
                     <div class="row-gap">
-                        <span class="lbl-sm" style="margin:0; color:var(--accent); font-weight:800;">⚡ МОНОПОЛЬНЫЙ ТУРБО-РЕЧЕК (EXCLUSIVE TURBO-CHECK)</span>
-                        <span id="turbo-recheck-status-badge" class="badge badge-pause">Выключен</span>
+                        <span class="lbl-sm" style="margin:0; color:var(--accent); font-weight:800;" data-i18n="turbo_title">⚡ МОНОПОЛЬНЫЙ ТУРБО-РЕЧЕК</span>
+                        <span id="turbo-recheck-status-badge" class="badge badge-pause" data-i18n="turbo_status_off">Выключен</span>
                     </div>
                     <div class="row-gap">
-                        <button class="btn btn-xs" onclick="saveTurboRecheckSettings()">💾 Сохранить</button>
-                        <button id="btn-turbo-emergency-restore" class="btn btn-danger btn-xs hidden" onclick="emergencyRestoreTurboRecheck()">♻️ Вернуть раздачи из слепка</button>
+                        <button class="btn btn-xs" onclick="saveTurboRecheckSettings()" data-i18n="btn_save">💾 Сохранить</button>
+                        <button id="btn-turbo-emergency-restore" class="btn btn-danger btn-xs hidden" onclick="emergencyRestoreTurboRecheck()" data-i18n="turbo_btn_restore">♻️ Вернуть раздачи из слепка</button>
                     </div>
                 </div>
                 <div class="row-wrap mb-6" style="gap:14px; align-items:flex-end;">
                     <label class="row-gap pointer lbl-xs">
-                        <input type="checkbox" id="turbo-recheck-en" onchange="saveTurboRecheckSettings()"> <b>Включить Турбо-Речек</b>
+                        <input type="checkbox" id="turbo-recheck-en" onchange="saveTurboRecheckSettings()"> <b data-i18n="turbo_label_en">Включить Турбо-Речек</b>
                     </label>
                     <div class="row-gap">
-                        <span class="lbl-xs muted-text">Область глушения:</span>
+                        <span class="lbl-xs muted-text" data-i18n="turbo_scope_lbl">Область глушения:</span>
                         <select id="turbo-recheck-scope" class="form-control" style="width:160px; font-size:11px;" onchange="saveTurboRecheckSettings()">
-                            <option value="ALL">Все диски (Весь клиент)</option>
-                            <option value="SAME_DISK">Только на том же диске (HDD)</option>
+                            <option value="ALL" data-i18n="turbo_scope_all">Все диски (Весь клиент)</option>
+                            <option value="SAME_DISK" data-i18n="turbo_scope_disk">Только на том же диске (HDD)</option>
                         </select>
                     </div>
                     <div class="row-gap">
-                        <span class="lbl-xs muted-text">Пауза завершения (сек):</span>
+                        <span class="lbl-xs muted-text" data-i18n="turbo_cooldown">Пауза завершения (сек):</span>
                         <input type="number" id="turbo-recheck-cooldown" class="form-control" style="width:70px; font-size:11px;" min="3" max="300" value="10">
                     </div>
                 </div>
                 <div class="row-wrap mb-4">
                     <label class="row-gap pointer lbl-xs" style="color:var(--warning);">
                         <input type="checkbox" id="turbo-pause-checked-en" checked onchange="saveTurboRecheckSettings()">
-                        <span><b>Ставить проверенную раздачу на паузу после завершения</b> (чтобы qB сам не переводил её в активный сид/закачку)</span>
+                        <span data-i18n="turbo_pause_checked">Ставить проверенную раздачу на паузу после завершения</span>
                     </label>
                 </div>
-                <div class="lbl-micro muted-text">Автоматически глушит активные раздачи на время хеширования, позволяя диску читать данные линейно на полной скорости шины.</div>
+                <div class="lbl-micro muted-text" data-i18n="turbo_hint">Автоматически глушит активные раздачи на время хеширования, позволяя диску читать данные линейно на полной скорости шины.</div>
             </div>
 
             <div class="grid-3 mb-10">
