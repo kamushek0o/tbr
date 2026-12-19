@@ -86,6 +86,16 @@ def update_version_file(tag_name):
     if clean_ver:
         (ROOT / "VERSION").write_text(clean_ver, encoding="utf-8")
         print(f"[*] Файл VERSION обновлен до: {clean_ver}")
+        
+        full_v_tag = f"v{clean_ver}+"
+        for md_name in ("README.md", "README_RU.md"):
+            md_path = ROOT / md_name
+            if md_path.is_file():
+                content = md_path.read_text(encoding="utf-8")
+                new_content = re.sub(r'(Core Version|Версия):\s*\*\*v[0-9\.\+\-]+\*\*', rf'\1: **{full_v_tag}**', content)
+                if new_content != content:
+                    md_path.write_text(new_content, encoding="utf-8")
+                    print(f"[*] Обновлена версия в {md_name} до {full_v_tag}")
 
 
 def git_commit_and_push(tag_name=""):
