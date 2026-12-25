@@ -13,17 +13,14 @@ from core.analytics.widget_service import build_detailed_speed_series, build_hou
 from core.ops.app_state_db import app_state_db
 
 
-def _fmt_val(val):
-    """Форматирует число для RU Excel (заменяет точку на запятую в строках)."""
+def _fmt_val(val, for_csv=False):
+    """Форматирует число. Если for_csv=True, заменяет точку на запятую для RU Excel."""
     if isinstance(val, (int, float)):
-        # Если это число, преобразуем в строку с 2-3 знаками и меняем точку
         if isinstance(val, float):
             s = f"{val:.3f}".rstrip('0').rstrip('.')
-            return s.replace('.', ',')
+            return s.replace('.', ',') if for_csv else s
         return str(val)
-    if isinstance(val, str):
-        # Если в строке есть числовой паттерн (например "12.34 MiB/s"), пробуем заменить точку
-        # Но только если это похоже на десятичное число
+    if isinstance(val, str) and for_csv:
         return val.replace('.', ',')
     return val
 
@@ -251,8 +248,8 @@ class SummaryTracker:
     def prepare_csv_rows(self, items):
         now_ts = time.time()
         header = [
-            'Имя', 'Хэш', 'Размер (байт)', 'Размер (ГиБ)', 'Отдано (байт)', 'Отдано (ГиБ)', 'Ratio',
-            'Ср. скорость (всё время)', 'Скорость за 1ч', 'Скорость за 24ч', 'МиБ/ч', 'МиБ/день',
+            'Имя', 'Хэш', 'Размер (байт)', 'Размер (ГБ)', 'Отдано (байт)', 'Отдано (ГБ)', 'Ratio',
+            'Ср. скорость (всё время)', 'Скорость за 1ч', 'Скорость за 24ч', 'МБ/ч', 'МБ/день',
             'Ratio/ч (всего)', 'Ratio/ч (1ч)', 'Ratio/ч (24ч)', 'Дата создания',
             'Сидов', 'Пиров', 'Категория', 'Трекер', 'Активность', 'Простой (дней)'
         ]
@@ -273,25 +270,25 @@ class SummaryTracker:
                 sanitize_csv_cell(s.get('name', '')),
                 sanitize_csv_cell(s.get('hash_id', '')),
                 sz,
-                _fmt_val(round(sz / (1024 ** 3), 2)),
+                _fmt_val(round(sz / (1024 ** 3), 2), for_csv=True),
                 up,
-                _fmt_val(round(up / (1024 ** 3), 2)),
-                _fmt_val(round(rt, 2)),
-                sanitize_csv_cell(_fmt_val(s.get('speed_all_time_fmt', '0 B/s'))),
-                sanitize_csv_cell(_fmt_val(s.get('speed_1h_fmt', '0 B/s'))),
-                sanitize_csv_cell(_fmt_val(s.get('speed_24h_fmt', '0 B/s'))),
-                sanitize_csv_cell(_fmt_val(s.get('vol_hour_fmt', '0.00 МиБ/ч').replace('МБ/ч', 'МиБ/ч'))),
-                sanitize_csv_cell(_fmt_val(s.get('vol_day_fmt', '0.00 МиБ/день').replace('МБ/день', 'МиБ/день'))),
-                sanitize_csv_cell(_fmt_val(s.get('ratio_h_all_fmt', '0.000 /ч'))),
-                sanitize_csv_cell(_fmt_val(s.get('ratio_h_hour_fmt', '0.000 /ч'))),
-                sanitize_csv_cell(_fmt_val(s.get('ratio_h_day_fmt', '0.000 /ч'))),
+                _fmt_val(round(up / (1024 ** 3), 2), for_csv=True),
+                _fmt_val(round(rt, 2), for_csv=True),
+                sanitize_csv_cell(_fmt_val(s.get('speed_all_time_fmt', '0 B/s'), for_csv=True)),
+                sanitize_csv_cell(_fmt_val(s.get('speed_1h_fmt', '0 B/s'), for_csv=True)),
+                sanitize_csv_cell(_fmt_val(s.get('speed_24h_fmt', '0 B/s'), for_csv=True)),
+                sanitize_csv_cell(_fmt_val(s.get('vol_hour_fmt', '0.00 МБ/ч'), for_csv=True)),
+                sanitize_csv_cell(_fmt_val(s.get('vol_day_fmt', '0.00 МБ/день'), for_csv=True)),
+                sanitize_csv_cell(_fmt_val(s.get('ratio_h_all_fmt', '0.000 /ч'), for_csv=True)),
+                sanitize_csv_cell(_fmt_val(s.get('ratio_h_hour_fmt', '0.000 /ч'), for_csv=True)),
+                sanitize_csv_cell(_fmt_val(s.get('ratio_h_day_fmt', '0.000 /ч'), for_csv=True)),
                 sanitize_csv_cell(s.get('created', '')),
-                s.get('num_seeds', 0),
-                s.get('num_peers', 0),
+                s.get('num_complete', 0),
+                s.get('num_incomplete', 0),
                 sanitize_csv_cell(s.get('category', '')),
                 sanitize_csv_cell(s.get('tracker', '')),
                 last_act_str,
-                _fmt_val(idle_days)
+                _fmt_val(idle_days, for_csv=True)
             ])
         return header, rows
 

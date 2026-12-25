@@ -225,8 +225,8 @@ def get_live_merged_summaries():
             item['uploaded'] = up
             item['ratio'] = round(up / sz, 2) if sz > 0 else 0.0
             item['active_seconds'] = act
-            item['num_seeds'] = lv.get('num_complete')
-            item['num_peers'] = lv.get('num_incomplete')
+            item['num_complete'] = lv.get('num_complete')
+            item['num_incomplete'] = lv.get('num_incomplete')
             item['category'] = lv.get('category') or item.get('category') or ""
             item['tracker'] = lv.get('tracker') or item.get('tracker') or ""
             item['last_activity'] = lv.get('last_activity') or item.get('last_activity') or 0
