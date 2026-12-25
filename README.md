@@ -2,7 +2,7 @@
 
 # ⚡ tbr PRO — qBittorrent Swiss-Army Knife
 
-> Core Version: **v4.9.5+** | Android Companion: **tbr-widget v1.3.0**  
+> Core Version: **v4.9.6+** | Android Companion: **tbr-widget v1.3.0**  
 > Integrated **EN / RU** localization toggle and custom themes right in the header!
 
 # 🚀 Features & Arsenal

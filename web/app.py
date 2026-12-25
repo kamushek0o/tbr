@@ -70,11 +70,22 @@ def _get_or_create_secret_key():
         return os.urandom(24)
 
 
+from core.system.version import APP_VERSION, GITHUB_RELEASES_URL
+
 app = Flask(
     __name__,
     template_folder=get_resource_path(os.path.join('web', 'templates')),
     static_folder=get_resource_path(os.path.join('web', 'static'))
 )
+
+@app.context_processor
+def inject_globals():
+    return {
+        'v': APP_VERSION,
+        'app_version': APP_VERSION,
+        'releases_url': GITHUB_RELEASES_URL
+    }
+
 app.secret_key = _get_or_create_secret_key()
 app.config['BUILD_VER'] = str(int(time.time()))
 app.config['SESSION_COOKIE_HTTPONLY'] = True
