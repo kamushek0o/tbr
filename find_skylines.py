@@ -1,0 +1,1 @@
+﻿import sqlite3; conn = sqlite3.connect('ideaforge/ideaforge.db'); cursor = conn.cursor(); cursor.execute('SELECT * FROM idea_messages WHERE content LIKE " %%byxatab%%\'); [print(row) for row in cursor.fetchall()]

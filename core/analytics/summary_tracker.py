@@ -13,6 +13,21 @@ from core.analytics.widget_service import build_detailed_speed_series, build_hou
 from core.ops.app_state_db import app_state_db
 
 
+def _fmt_val(val):
+    """Форматирует число для RU Excel (заменяет точку на запятую в строках)."""
+    if isinstance(val, (int, float)):
+        # Если это число, преобразуем в строку с 2-3 знаками и меняем точку
+        if isinstance(val, float):
+            s = f"{val:.3f}".rstrip('0').rstrip('.')
+            return s.replace('.', ',')
+        return str(val)
+    if isinstance(val, str):
+        # Если в строке есть числовой паттерн (например "12.34 MiB/s"), пробуем заменить точку
+        # Но только если это похоже на десятичное число
+        return val.replace('.', ',')
+    return val
+
+
 class SummaryTracker:
     def __init__(self, log_folder=LOG_FOLDER):
         self.log_folder = log_folder
@@ -233,25 +248,63 @@ class SummaryTracker:
     def export_forecast_csv(self, forecast_data):
         return export_forecast_csv(self.manual_folder, forecast_data)
 
+    def prepare_csv_rows(self, items):
+        now_ts = time.time()
+        header = [
+            'Имя', 'Хэш', 'Размер (байт)', 'Размер (ГиБ)', 'Отдано (байт)', 'Отдано (ГиБ)', 'Ratio',
+            'Ср. скорость (всё время)', 'Скорость за 1ч', 'Скорость за 24ч', 'МиБ/ч', 'МиБ/день',
+            'Ratio/ч (всего)', 'Ratio/ч (1ч)', 'Ratio/ч (24ч)', 'Дата создания',
+            'Сидов', 'Пиров', 'Категория', 'Трекер', 'Активность', 'Простой (дней)'
+        ]
+        rows = []
+        for s in items:
+            sz = int(s.get('size', 0))
+            up = int(s.get('uploaded', 0))
+            rt = float(s.get('ratio', 0.0))
+            
+            last_act_ts = s.get('last_activity', 0)
+            last_act_str = "Нет данных"
+            idle_days = 0
+            if last_act_ts > 0:
+                last_act_str = datetime.datetime.fromtimestamp(last_act_ts).strftime('%d.%m.%Y %H:%M')
+                idle_days = round((now_ts - last_act_ts) / 86400.0, 1)
+
+            rows.append([
+                sanitize_csv_cell(s.get('name', '')),
+                sanitize_csv_cell(s.get('hash_id', '')),
+                sz,
+                _fmt_val(round(sz / (1024 ** 3), 2)),
+                up,
+                _fmt_val(round(up / (1024 ** 3), 2)),
+                _fmt_val(round(rt, 2)),
+                sanitize_csv_cell(_fmt_val(s.get('speed_all_time_fmt', '0 B/s'))),
+                sanitize_csv_cell(_fmt_val(s.get('speed_1h_fmt', '0 B/s'))),
+                sanitize_csv_cell(_fmt_val(s.get('speed_24h_fmt', '0 B/s'))),
+                sanitize_csv_cell(_fmt_val(s.get('vol_hour_fmt', '0.00 МиБ/ч').replace('МБ/ч', 'МиБ/ч'))),
+                sanitize_csv_cell(_fmt_val(s.get('vol_day_fmt', '0.00 МиБ/день').replace('МБ/день', 'МиБ/день'))),
+                sanitize_csv_cell(_fmt_val(s.get('ratio_h_all_fmt', '0.000 /ч'))),
+                sanitize_csv_cell(_fmt_val(s.get('ratio_h_hour_fmt', '0.000 /ч'))),
+                sanitize_csv_cell(_fmt_val(s.get('ratio_h_day_fmt', '0.000 /ч'))),
+                sanitize_csv_cell(s.get('created', '')),
+                s.get('num_seeds', 0),
+                s.get('num_peers', 0),
+                sanitize_csv_cell(s.get('category', '')),
+                sanitize_csv_cell(s.get('tracker', '')),
+                last_act_str,
+                _fmt_val(idle_days)
+            ])
+        return header, rows
+
     def save_manual_csv(self, items):
         ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
         filepath = os.path.join(self.manual_folder, f"summary_manual_{ts}.csv")
         try:
+            header, rows = self.prepare_csv_rows(items)
             with open(filepath, 'w', encoding='utf-8-sig', newline='') as f:
                 f.write(f"# === РУЧНАЯ ВЫГРУЗКА СВОДКИ ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}) ===\n# Раздач: {len(items)}\n")
                 w = csv.writer(f, delimiter=';')
-                w.writerow(['Имя', 'Хэш', 'Размер (байт)', 'Размер (ГБ)', 'Отдано (байт)', 'Отдано (ГБ)', 'Ratio', 'Ср. скорость (всё время)', 'Скорость за 1ч', 'Скорость за 24ч', 'МБ/ч', 'МБ/день', 'Ratio/ч (всего)', 'Ratio/ч (1ч)', 'Ratio/ч (24ч)', 'Дата создания'])
-                for s in items:
-                    w.writerow([
-                        sanitize_csv_cell(s.get('name', '')), sanitize_csv_cell(s.get('hash_id', '')),
-                        s.get('size', 0), f"{s.get('size', 0) / (1024 ** 3):.2f}",
-                        s.get('uploaded', 0), f"{s.get('uploaded', 0) / (1024 ** 3):.2f}", f"{s.get('ratio', 0.0):.2f}",
-                        sanitize_csv_cell(s.get('speed_all_time_fmt', '0 B/s')), sanitize_csv_cell(s.get('speed_1h_fmt', '0 B/s')),
-                        sanitize_csv_cell(s.get('speed_24h_fmt', '0 B/s')), sanitize_csv_cell(s.get('vol_hour_fmt', '0.00 МБ/ч')),
-                        sanitize_csv_cell(s.get('vol_day_fmt', '0.00 МБ/день')), sanitize_csv_cell(s.get('ratio_h_all_fmt', '0.000 /ч')),
-                        sanitize_csv_cell(s.get('ratio_h_hour_fmt', '0.000 /ч')), sanitize_csv_cell(s.get('ratio_h_day_fmt', '0.000 /ч')),
-                        sanitize_csv_cell(s.get('created', ''))
-                    ])
+                w.writerow(header)
+                w.writerows(rows)
         except Exception as e:
             write_error_log("Ошибка ручного сохранения CSV", e)
         return filepath
