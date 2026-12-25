@@ -18,8 +18,10 @@ def _fmt_val(val, for_csv=False):
     if isinstance(val, (int, float)):
         if isinstance(val, float):
             s = f"{val:.3f}".rstrip('0').rstrip('.')
-            return s.replace('.', ',') if for_csv else s
-        return str(val)
+            if for_csv:
+                return s.replace('.', ',')
+            return float(s) if '.' in s else int(s)
+        return val
     if isinstance(val, str) and for_csv:
         return val.replace('.', ',')
     return val
@@ -247,6 +249,10 @@ class SummaryTracker:
 
     def prepare_csv_rows(self, items):
         now_ts = time.time()
+        ip, port = detect_qbittorrent_port(cfg.config)
+        live = get_live_torrent_info(ip, port) if port else {}
+        live_lower = {k.lower(): v for k, v in live.items()}
+
         header = [
             'Имя', 'Хэш', 'Размер (байт)', 'Размер (ГБ)', 'Отдано (байт)', 'Отдано (ГБ)', 'Ratio',
             'Ср. скорость (всё время)', 'Скорость за 1ч', 'Скорость за 24ч', 'МБ/ч', 'МБ/день',
@@ -258,8 +264,10 @@ class SummaryTracker:
             sz = int(s.get('size', 0))
             up = int(s.get('uploaded', 0))
             rt = float(s.get('ratio', 0.0))
-            
-            last_act_ts = s.get('last_activity', 0)
+            h_id = (s.get('hash_id') or s.get('hash') or '').lower()
+            lv = live_lower.get(h_id, {})
+
+            last_act_ts = lv.get('last_activity', 0)
             last_act_str = "Нет данных"
             idle_days = 0
             if last_act_ts > 0:
@@ -283,10 +291,10 @@ class SummaryTracker:
                 sanitize_csv_cell(_fmt_val(s.get('ratio_h_hour_fmt', '0.000 /ч'), for_csv=True)),
                 sanitize_csv_cell(_fmt_val(s.get('ratio_h_day_fmt', '0.000 /ч'), for_csv=True)),
                 sanitize_csv_cell(s.get('created', '')),
-                s.get('num_complete', 0),
-                s.get('num_incomplete', 0),
-                sanitize_csv_cell(s.get('category', '')),
-                sanitize_csv_cell(s.get('tracker', '')),
+                lv.get('num_complete', 0),
+                lv.get('num_incomplete', 0),
+                sanitize_csv_cell(lv.get('category', '')),
+                sanitize_csv_cell(lv.get('tracker', '')),
                 last_act_str,
                 _fmt_val(idle_days, for_csv=True)
             ])

@@ -119,9 +119,6 @@ def parse_single_torrent(fastresume_path, tor_map=None):
             elif isinstance(tr, (str, bytes)):
                 trackers.append(_extract_str(tr))
 
-    category = _extract_str(_get_field(fr_data, 'qBt-category', 'category'))
-    last_activity = int(_get_field(fr_data, 'last_activity', 'last_active') or 0)
-
     return {
         'name': name,
         'hash_id': t_hash,
@@ -131,9 +128,6 @@ def parse_single_torrent(fastresume_path, tor_map=None):
         'active_seconds': active_seconds,
         'save_path': save_path,
         'trackers': trackers,
-        'tracker': trackers[0] if trackers else "",
-        'category': category,
-        'last_activity': last_activity,
         'created': created_str,
         'created_ts': created_ts,
         'info_hash': t_hash,
@@ -225,11 +219,6 @@ def get_live_merged_summaries():
             item['uploaded'] = up
             item['ratio'] = round(up / sz, 2) if sz > 0 else 0.0
             item['active_seconds'] = act
-            item['num_complete'] = lv.get('num_complete')
-            item['num_incomplete'] = lv.get('num_incomplete')
-            item['category'] = lv.get('category') or item.get('category') or ""
-            item['tracker'] = lv.get('tracker') or item.get('tracker') or ""
-            item['last_activity'] = lv.get('last_activity') or item.get('last_activity') or 0
             if lv.get('name'):
                 item['name'] = str(lv['name'])
         merged.append(item)
