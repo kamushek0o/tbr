@@ -17,11 +17,13 @@ function _renderNameWithBadges(i) {
 }
 
 function _renderHealthBadge(i) {
-    if (i.health_score === undefined || i.health_score < 0) {
+    if (i.health_score === undefined || i.health_score === null || i.health_score < 0) {
         return `<span class="badge badge-pause" title="Трекер не вернул статистику пиров">нет данных</span>`;
     }
     const cls = i.is_last_seed ? 'badge-stall' : (i.health_score >= 50 ? 'badge-up' : 'badge-dl');
-    return `<span class="badge ${cls}" title="Сиды: ${i.num_complete} | Личи: ${i.num_incomplete}">💎 ${i.health_score.toFixed(1)}</span>`;
+    const score = parseFloat(i.health_score);
+    const sTxt = isNaN(score) ? '??' : score.toFixed(1);
+    return `<span class="badge ${cls}" title="Сиды: ${i.num_complete || 0} | Личи: ${i.num_incomplete || 0}">💎 ${sTxt}</span>`;
 }
 
 const SUMMARY_COLS = [

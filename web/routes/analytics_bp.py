@@ -50,19 +50,16 @@ def _get_live_dict():
 
 @analytics_bp.route('/api/summary')
 def api_summary():
-    summaries = get_live_merged_summaries()
-    stats = summary_tracker.get_stats(summaries)
-    live = _get_live_dict()
-    targets = list_targets()
-    live_lower = {k.lower(): v for k, v in live.items()}
-
-    for it in stats.get('items', []):
-        hl = (it.get('hash_id') or it.get('hash') or '').lower()
-        enrich_live_metrics(it, live_lower.get(hl), targets.get(hl))
-
+    # summary_tracker.get_stats теперь сам делает всё обогащение (seeds, peers, health, targets)
+    stats = summary_tracker.get_stats(get_live_merged_summaries())
+    
     role = g.get('role') or 'viewer'
     if role != 'admin':
+        # Для не-админов фильтруем скрытые хэши
+        ip, port = detect_qbittorrent_port(cfg.config)
+        live = get_live_torrent_info(ip, port) if port else {}
         stats = filter_summary_stats_for_role(stats, role, get_hidden_hashes(live))
+        
     return jsonify(stats)
 
 

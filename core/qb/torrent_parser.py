@@ -221,6 +221,14 @@ def get_live_merged_summaries():
             item['active_seconds'] = act
             if lv.get('name'):
                 item['name'] = str(lv['name'])
+            # Прокидываем сырые поля qB для последующего обогащения
+            item['num_complete'] = lv.get('num_complete')
+            item['num_incomplete'] = lv.get('num_incomplete')
+            item['category'] = lv.get('category')
+            item['tracker'] = lv.get('tracker')
+            item['upspeed'] = lv.get('upspeed')
+            item['dlspeed'] = lv.get('dlspeed')
+            item['progress'] = lv.get('progress')
         merged.append(item)
     return merged
 

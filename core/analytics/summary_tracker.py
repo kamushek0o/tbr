@@ -15,14 +15,15 @@ from core.ops.app_state_db import app_state_db
 
 def _fmt_val(val, for_csv=False):
     """Форматирует число. Если for_csv=True, заменяет точку на запятую для RU Excel."""
+    if not for_csv:
+        return val  # Для API возвращаем как есть (число или оригинальную строку)
+    
     if isinstance(val, (int, float)):
         if isinstance(val, float):
             s = f"{val:.3f}".rstrip('0').rstrip('.')
-            if for_csv:
-                return s.replace('.', ',')
-            return float(s) if '.' in s else int(s)
-        return val
-    if isinstance(val, str) and for_csv:
+            return s.replace('.', ',')
+        return str(val)
+    if isinstance(val, str):
         return val.replace('.', ',')
     return val
 
@@ -51,6 +52,19 @@ class SummaryTracker:
 
     def get_stats(self, summaries):
         now_ts = time.time()
+        
+        # 1. Получаем живые данные один раз для всех
+        try:
+            ip, port = detect_qbittorrent_port(cfg.config)
+            live = get_live_torrent_info(ip, port) if port else {}
+            live_lower = {k.lower(): v for k, v in live.items()}
+        except Exception:
+            live_lower = {}
+
+        from core.ops.torrent_targets import list_targets, compute_target_progress
+        from core.analytics.health_score import compute_health_metrics
+        targets = list_targets()
+
         total_uploaded = sum(s.get('uploaded', 0) for s in summaries)
         total_size = sum(s.get('size', 0) for s in summaries)
         max_mbps = max(10, cfg.getint('Max_Channel_Mbps', 1000))
@@ -63,14 +77,45 @@ class SummaryTracker:
         enhanced_items = []
         global_hour_volume = 0
         global_day_volume = 0
+
         for s in summaries:
             item = dict(s)
             h_id = (s.get('hash_id') or s.get('hash') or '').lower()
-            up, act, sz = int(s.get('uploaded', 0) or 0), int(s.get('active_seconds', 0) or 0), int(s.get('size', 0) or 0)
-            item['ratio'] = round(up / sz, 2) if sz > 0 else 0.0
-            avg_all = (up / act) if act > 0 else 0.0
+            lv = live_lower.get(h_id)
+
+            # Синхронизируем с живыми данными, если они есть
+            if lv:
+                sz = int(lv.get('total_size') or item.get('size') or 0)
+                up = int(lv['uploaded']) if lv.get('uploaded') is not None else int(item.get('uploaded', 0))
+                act = int(lv.get('time_active') or lv.get('seeding_time') or item.get('active_seconds') or 0)
+                item.update({
+                    'size': sz, 
+                    'uploaded': up, 
+                    'active_seconds': act,
+                    'upspeed': int(lv.get('upspeed', 0) or 0),
+                    'dlspeed': int(lv.get('dlspeed', 0) or 0),
+                    'progress': float(lv.get('progress', 0.0) or 0.0),
+                    'num_complete': lv.get('num_complete') if lv.get('num_complete') is not None else -1,
+                    'num_incomplete': lv.get('num_incomplete') if lv.get('num_incomplete') is not None else -1,
+                    'category': str(lv.get('category', '')),
+                    'tracker': str(lv.get('tracker', ''))
+                })
+                if lv.get('name'): 
+                    item['name'] = str(lv['name'])
+            else:
+                sz = int(item.get('size', 0))
+                up = int(item.get('uploaded', 0))
+                act = int(item.get('active_seconds', 0))
+                item.update({
+                    'upspeed': 0, 'dlspeed': 0, 'progress': 0.0,
+                    'num_complete': -1, 'num_incomplete': -1
+                })
+
+            item['ratio'] = float(round(up / sz, 2)) if sz > 0 else 0.0
+            avg_all = float(up / act) if act > 0 else 0.0
             item['speed_all_time'], item['speed_all_time_fmt'] = avg_all, fmt_speed(avg_all)
 
+            # Расчет скоростей по снимкам
             tail_1h = tail_24h = 0
             if last_ts is not None and h_id in last_torrents:
                 td = max(0, up - last_torrents[h_id])
@@ -79,26 +124,32 @@ class SummaryTracker:
                         tail_1h = td if dt_tail <= 3600.0 else int(round(td * (3600.0 / dt_tail)))
                     if dt_tail <= 86400.0:
                         tail_24h = td
-            elif act > 0 and act <= 3600 and up > 0 and (up / max(60, act)) <= max_physical_bps:
-                tail_1h = tail_24h = up
-
-            vol_1h = h1_map.get(h_id, 0) + tail_1h
-            vol_24h = max(vol_1h, h24_map.get(h_id, 0) + tail_24h)
+            
+            vol_1h = int(h1_map.get(h_id, 0) + tail_1h)
+            vol_24h = int(max(vol_1h, h24_map.get(h_id, 0) + tail_24h))
             global_hour_volume += vol_1h
             global_day_volume += vol_24h
 
-            sp_1h, sp_24h = vol_1h / 3600.0, vol_24h / 86400.0
-            item['speed_1h'], item['speed_1h_fmt'] = sp_1h, fmt_speed(sp_1h)
-            item['speed_24h'], item['speed_24h_fmt'], item['delta_24h'] = sp_24h, fmt_speed(sp_24h), vol_24h
-            item['vol_hour'], item['vol_hour_fmt'] = vol_1h, f"{vol_1h / (1024 * 1024):.2f} МБ/ч"
-            item['vol_day'], item['vol_day_fmt'] = vol_24h, f"{vol_24h / (1024 * 1024):.2f} МБ/день"
+            sp_1h, sp_24h = float(vol_1h / 3600.0), float(vol_24h / 86400.0)
+            item.update({
+                'speed_1h': sp_1h, 'speed_1h_fmt': fmt_speed(sp_1h),
+                'speed_24h': sp_24h, 'speed_24h_fmt': fmt_speed(sp_24h),
+                'vol_hour': vol_1h, 'vol_hour_fmt': f"{vol_1h / (1024 * 1024):.2f} МБ/ч",
+                'vol_day': vol_24h, 'vol_day_fmt': f"{vol_24h / (1024 * 1024):.2f} МБ/день"
+            })
 
-            r_h_all = (avg_all * 3600.0 / sz) if sz > 0 else 0.0
+            r_h_all = float(avg_all * 3600.0 / sz) if sz > 0 else 0.0
             item['ratio_h_all'], item['ratio_h_all_fmt'] = r_h_all, fmt_ratio_h(r_h_all)
-            item['ratio_h_hour'] = (sp_1h * 3600.0 / sz) if sz > 0 else 0.0
+            item['ratio_h_hour'] = float(sp_1h * 3600.0 / sz) if sz > 0 else 0.0
             item['ratio_h_hour_fmt'] = fmt_ratio_h(item['ratio_h_hour'])
-            item['ratio_h_day'] = (sp_24h * 3600.0 / sz) if sz > 0 else 0.0
+            item['ratio_h_day'] = float(sp_24h * 3600.0 / sz) if sz > 0 else 0.0
             item['ratio_h_day_fmt'] = fmt_ratio_h(item['ratio_h_day'])
+
+            # Обогащаем Health Score и Целями
+            hm = compute_health_metrics(lv)
+            item.update(hm)
+            item['target'] = compute_target_progress(targets.get(h_id), up, item['ratio'])
+
             enhanced_items.append(item)
 
         if last_ts is None:
@@ -263,6 +314,7 @@ class SummaryTracker:
         for s in items:
             sz = int(s.get('size', 0))
             up = int(s.get('uploaded', 0))
+            # Для CSV берем ratio из объекта или пересчитываем
             rt = float(s.get('ratio', 0.0))
             h_id = (s.get('hash_id') or s.get('hash') or '').lower()
             lv = live_lower.get(h_id, {})
@@ -276,12 +328,12 @@ class SummaryTracker:
 
             rows.append([
                 sanitize_csv_cell(s.get('name', '')),
-                sanitize_csv_cell(s.get('hash_id', '')),
+                sanitize_csv_cell(h_id),
                 sz,
-                _fmt_val(round(sz / (1024 ** 3), 2), for_csv=True),
+                _fmt_val(round(sz / (1024 ** 3), 3), for_csv=True),
                 up,
-                _fmt_val(round(up / (1024 ** 3), 2), for_csv=True),
-                _fmt_val(round(rt, 2), for_csv=True),
+                _fmt_val(round(up / (1024 ** 3), 3), for_csv=True),
+                _fmt_val(round(rt, 3), for_csv=True),
                 sanitize_csv_cell(_fmt_val(s.get('speed_all_time_fmt', '0 B/s'), for_csv=True)),
                 sanitize_csv_cell(_fmt_val(s.get('speed_1h_fmt', '0 B/s'), for_csv=True)),
                 sanitize_csv_cell(_fmt_val(s.get('speed_24h_fmt', '0 B/s'), for_csv=True)),

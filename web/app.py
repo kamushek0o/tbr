@@ -80,9 +80,8 @@ from core.system.version import APP_VERSION, GITHUB_RELEASES_URL
 
 app = Flask(
     __name__,
-    root_path=PROJECT_ROOT,
-    template_folder=os.path.join(PROJECT_ROOT, 'web', 'templates'),
-    static_folder=os.path.join(PROJECT_ROOT, 'web', 'static'),
+    template_folder='templates',
+    static_folder='static',
     static_url_path='/static'
 )
 
