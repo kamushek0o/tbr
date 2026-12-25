@@ -50,8 +50,14 @@ from web.routes.turbo_recheck_bp import turbo_recheck_bp
 
 
 def get_resource_path(relative_path):
-    base_path = getattr(sys, '_MEIPASS', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if hasattr(sys, '_MEIPASS'):
+        return os.path.join(sys._MEIPASS, relative_path)
+    # Корень проекта (на уровень выше папки web, где лежит app.py)
+    base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base_path, relative_path)
+
+# Определяем корень проекта один раз
+PROJECT_ROOT = get_resource_path('')
 
 
 def _get_or_create_secret_key():
@@ -74,8 +80,10 @@ from core.system.version import APP_VERSION, GITHUB_RELEASES_URL
 
 app = Flask(
     __name__,
-    template_folder=get_resource_path(os.path.join('web', 'templates')),
-    static_folder=get_resource_path(os.path.join('web', 'static'))
+    root_path=PROJECT_ROOT,
+    template_folder=os.path.join(PROJECT_ROOT, 'web', 'templates'),
+    static_folder=os.path.join(PROJECT_ROOT, 'web', 'static'),
+    static_url_path='/static'
 )
 
 @app.context_processor
